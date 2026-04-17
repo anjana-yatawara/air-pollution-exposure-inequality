@@ -1,0 +1,45 @@
+cff-version: 1.2.0
+message: "If you use this code or the derived datasets, please cite the accompanying manuscript."
+title: "Air pollution exposure inequality across income and racial groups in U.S. states, 2000-2023"
+abstract: >
+  Multi-pollutant, multi-metric characterization of air-pollution exposure
+  inequality across 42 U.S. states and 24 years (2000-2023) using EPA AQS
+  monitor data for PM2.5, NO2, O3, and SO2. Introduces the Middle-Group
+  Residual (MGR), a signed, dimensionless diagnostic statistic that
+  quantifies deviation of the middle-income stratum from the SII linear
+  fit on a three-stratum (30/40/30) population partition.
+type: software
+authors:
+  - family-names: Regpala
+    given-names: Tom
+    affiliation: "California State University, Bakersfield"
+  - family-names: Palafox
+    given-names: Eric
+    affiliation: "California State University, Bakersfield"
+  - family-names: Yatawara
+    given-names: Anjana
+    orcid: "https://orcid.org/0009-0007-8506-7763"
+    affiliation: "California State University, Bakersfield"
+    email: ayatawara@csub.edu
+keywords:
+  - air pollution exposure
+  - health inequality metrics
+  - slope index of inequality
+  - middle-group residual
+  - environmental justice
+license: MIT
+repository-code: "https://github.com/anjana-yatawara/air-pollution-exposure-inequality"
+preferred-citation:
+  type: article
+  title: "Air pollution exposure inequality across income and racial groups in U.S. states, 2000-2023"
+  authors:
+    - family-names: Regpala
+      given-names: Tom
+    - family-names: Palafox
+      given-names: Eric
+    - family-names: Yatawara
+      given-names: Anjana
+      orcid: "https://orcid.org/0009-0007-8506-7763"
+  journal: "Environmental Pollution"
+  year: 2026
+  notes: "Manuscript under review."
