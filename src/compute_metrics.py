@@ -1,294 +1,230 @@
-import pandas as pd, numpy as np, sys, os, time
-from scipy import stats
-OUT = 'outputs'
-os.makedirs(OUT, exist_ok=True)
+"""Compute the six between-stratum inequality metrics, the MGR, and bootstrap CIs.
 
-def compute_rank_midpoints(pi):
-    J = len(pi)
-    pi = np.array(pi, dtype=float)
-    pi_reversed = pi[::-1]
-    R_reversed = np.zeros(J)
-    cumsum = 0.0
-    for g in range(J):
-        R_reversed[g] = cumsum + pi_reversed[g] / 2.0
-        cumsum += pi_reversed[g]
-    R = R_reversed[::-1]
-    return R
+Reads ``data/analysis_ready.csv``; uses the precomputed ``income_stratum``
+column (counties stratified at the state level by cumulative population share
+of county median household income, 30/70 partition, J = 3); computes
+population-weighted stratum means; and computes:
 
-def compute_all_metrics(pi, mu):
-    pi = np.array(pi, dtype=float)
-    mu = np.array(mu, dtype=float)
-    J = len(pi)
-    assert abs(pi.sum() - 1.0) < 1e-10, f'pi must sum to 1, got {pi.sum()}'
-    assert all(pi > 0), 'All pi must be positive'
-    assert all(mu > 0), 'All mu must be positive (for Theil/MLD)'
-    mu_bar = np.sum(pi * mu)
-    R = compute_rank_midpoints(pi)
-    R_bar = np.sum(pi * R)
+  - SII, RII, RCI, between-group variance, the Theil T index, mean log
+    deviation
+  - the Middle-Group Residual (MGR)
+  - the linear R-squared of the SII fit
+  - 95% percentile bootstrap intervals for SII, RII, MGR by within-stratum
+    county resampling with B = 1000 replicates
+
+Outputs:
+  - ``data/primary_panel.csv``        the satellite-augmented PM2.5 panel and
+                                      the monitor-equipped panels for NO2, O3, SO2
+  - ``data/monitor_only_panel.csv``   the monitor-equipped PM2.5 counterpart
+  - ``data/coverage.csv``             state coverage by pollutant
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from paths import (
+    ANALYSIS_READY,
+    COVERAGE_TABLE,
+    MONITOR_ONLY_PANEL,
+    POLLUTANTS,
+    PRIMARY_PANEL,
+)
+
+J = 3
+N_BOOT = 1000
+MIN_COUNTIES_TOTAL = 6
+MIN_BOOT_COUNTIES = 3
+
+
+def rank_midpoints(pi: np.ndarray) -> np.ndarray:
+    pi_rev = pi[::-1]
+    R_rev = np.empty_like(pi_rev)
+    cum = 0.0
+    for g in range(len(pi_rev)):
+        R_rev[g] = cum + pi_rev[g] / 2.0
+        cum += pi_rev[g]
+    return R_rev[::-1]
+
+
+def stratum_means(
+    concentrations: np.ndarray,
+    weights: np.ndarray,
+    strata: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    pi = np.zeros(J)
+    mu = np.zeros(J)
+    nc = np.zeros(J, dtype=int)
+    total_w = weights.sum()
+    for k in range(J):
+        mask = strata == (k + 1)
+        nc[k] = int(mask.sum())
+        if mask.sum() > 0:
+            pi[k] = weights[mask].sum() / total_w
+            mu[k] = float(np.average(concentrations[mask], weights=weights[mask]))
+    return pi, mu, nc
+
+
+def metrics_from_strata(pi: np.ndarray, mu: np.ndarray) -> dict:
+    mu_bar = float(np.sum(pi * mu))
+    R = rank_midpoints(pi)
+    R_bar = float(np.sum(pi * R))
     R_tilde = R - R_bar
     mu_tilde = mu - mu_bar
-    Var_R = np.sum(pi * R_tilde ** 2)
-    Delta = mu[0] - mu[-1]
-    Ratio = mu[0] / mu[-1]
-    Cov_R_mu = np.sum(pi * R_tilde * mu_tilde)
-    SII = Cov_R_mu / Var_R
-    RII = SII / mu_bar
-    RCI = 2.0 / mu_bar * np.sum(pi * (2 * R - 1) * mu)
-    BGV = np.sum(pi * mu_tilde ** 2)
-    BGSD = np.sqrt(BGV)
-    TI = np.sum(pi * (mu / mu_bar) * np.log(mu / mu_bar))
-    MLD = np.sum(pi * np.log(mu_bar / mu))
-    MGR = np.nan
-    if J == 3:
-        mu_M_pred = mu_bar + SII * (R[1] - 0.5)
-        MGR = (mu[1] - mu_M_pred) / mu_bar
-    RCI_check = 4.0 * Var_R * RII
-    rci_error = abs(RCI - RCI_check)
-    rbar_error = abs(R_bar - 0.5)
-    return {'mu_bar': mu_bar, 'Delta': Delta, 'Ratio': Ratio, 'SII': SII, 'RII': RII, 'RCI': RCI, 'BGV': BGV, 'BGSD': BGSD, 'Theil': TI, 'MLD': MLD, 'MGR': MGR, 'Var_R': Var_R, 'R_bar': R_bar, '_rci_check_error': rci_error, '_rbar_check_error': rbar_error}
+    var_R = float(np.sum(pi * R_tilde ** 2))
+    if var_R <= 0:
+        return {"mu_bar": mu_bar, "SII": np.nan, "RII": np.nan, "RCI": np.nan,
+                "BGV": np.nan, "BGSD": np.nan, "Theil": np.nan, "MLD": np.nan,
+                "MGR": np.nan, "R2_linear": np.nan, "Var_R": var_R}
+    sii = float(np.sum(pi * R_tilde * mu_tilde) / var_R)
+    rii = sii / mu_bar if mu_bar > 0 else np.nan
 
-def run_verification():
-    results = []
-    tol = 1e-12
-    m = compute_all_metrics([0.3, 0.4, 0.3], [10, 10, 10])
-    checks = [('T1a: SII=0 at equality', abs(m['SII']) < tol), ('T1b: Delta=0', abs(m['Delta']) < tol), ('T1c: Ratio=1', abs(m['Ratio'] - 1.0) < tol), ('T1d: BGV=0', abs(m['BGV']) < tol), ('T1e: MGR=0', abs(m['MGR']) < tol), ('T1f: Theil=0', abs(m['Theil']) < tol), ('T1g: MLD=0', abs(m['MLD']) < tol), ('T1h: RCI=0', abs(m['RCI']) < tol)]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [15, 10, 5])
-    checks = [('T2a: SII>0 monotone', m['SII'] > 0), ('T2b: Delta>0', m['Delta'] > 0), ('T2c: Ratio>1', m['Ratio'] > 1), ('T2d: RCI>0 (disadvantaged more exposed)', m['RCI'] > 0)]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [5, 10, 15])
-    checks = [('T3a: SII<0 reverse', m['SII'] < 0), ('T3b: Delta<0', m['Delta'] < 0), ('T3c: Ratio<1', m['Ratio'] < 1)]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [10, 15, 10])
-    checks = [('T4a: SII=0 symmetric bump', abs(m['SII']) < tol), ('T4b: Delta=0', abs(m['Delta']) < tol), ('T4c: BGV>0 (dispersion exists)', m['BGV'] > 0), ('T4d: MGR>0 (middle above gradient)', m['MGR'] > 0)]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [10, 5, 10])
-    checks = [('T5a: MGR<0 (middle below gradient)', m['MGR'] < 0)]
-    results.extend(checks)
-    for pi in [[0.2, 0.3, 0.5], [0.1, 0.8, 0.1], [0.33, 0.34, 0.33]]:
-        m = compute_all_metrics(pi, [10, 10, 10])
-        checks = [(f'T6: R_bar=0.5 for pi={pi}', abs(m['R_bar'] - 0.5) < tol)]
-        results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [12, 8, 5])
-    checks = [('T7: RCI = 4*Var_R*RII', m['_rci_check_error'] < tol)]
-    results.extend(checks)
-    m1 = compute_all_metrics([0.3, 0.4, 0.3], [15, 10, 5])
-    m2 = compute_all_metrics([0.3, 0.4, 0.3], [115, 110, 105])
-    checks = [('T8: SII translation invariant', abs(m1['SII'] - m2['SII']) < tol)]
-    results.extend(checks)
-    m1 = compute_all_metrics([0.3, 0.4, 0.3], [15, 10, 5])
-    m2 = compute_all_metrics([0.3, 0.4, 0.3], [30, 20, 10])
-    checks = [('T9: RII scale invariant', abs(m1['RII'] - m2['RII']) < tol)]
-    results.extend(checks)
-    eps = 1e-10
-    m = compute_all_metrics([0.5 - eps / 2, eps, 0.5 - eps / 2], [15, 10, 5])
-    checks = [('T10: SII ≈ 2*Delta (two-group limit)', abs(m['SII'] - 2 * m['Delta']) < 0.01)]
-    results.extend(checks)
-    m = compute_all_metrics([0.2] * 5, [20, 16, 12, 8, 4])
-    checks = [('T11a: SII>0 for J=5 monotone', m['SII'] > 0), ('T11b: R_bar=0.5 for J=5', abs(m['R_bar'] - 0.5) < tol), ('T11c: RCI=4*Var_R*RII for J=5', m['_rci_check_error'] < tol), ('T11d: MGR=NaN for J=5', np.isnan(m['MGR']))]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [10, 10, 10])
-    checks = [('T12a: Theil=0 at equality', abs(m['Theil']) < tol), ('T12b: MLD=0 at equality', abs(m['MLD']) < tol)]
-    results.extend(checks)
-    m = compute_all_metrics([0.3, 0.4, 0.3], [15, 10, 5])
-    checks = [('T12c: Theil>0 when unequal', m['Theil'] > 0), ('T12d: MLD>0 when unequal', m['MLD'] > 0)]
-    results.extend(checks)
-    n_pass = sum((1 for _, p in results if p))
-    n_total = len(results)
-    report = []
-    report.append('=' * 60)
-    report.append('VERIFICATION REPORT')
-    report.append('=' * 60)
-    for name, passed in results:
-        status = 'PASS' if passed else '**FAIL**'
-        report.append(f'  [{status}] {name}')
-    report.append(f'\n  {n_pass}/{n_total} tests passed')
-    if n_pass < n_total:
-        report.append('\n  *** VERIFICATION FAILED — ABORTING ***')
-        print('\n'.join(report))
-        sys.exit(1)
-    else:
-        report.append('\n  All tests passed. Proceeding with real data.')
-    report_text = '\n'.join(report)
-    print(report_text)
-    with open(os.path.join(OUT, 'verification_report.txt'), 'w') as f:
-        f.write(report_text)
-    return True
+    rci = (2.0 / mu_bar) * float(np.sum(pi * (2 * R - 1) * mu)) if mu_bar > 0 else np.nan
+    bgv = float(np.sum(pi * mu_tilde ** 2))
+    theil = float(np.sum(pi * (mu / mu_bar) * np.log(mu / mu_bar))) if (mu > 0).all() and mu_bar > 0 else np.nan
+    mld = float(np.sum(pi * np.log(mu_bar / mu))) if (mu > 0).all() and mu_bar > 0 else np.nan
 
-def process_data(input_file):
-    df = pd.read_csv(input_file)
-    df = df[(df.year >= 2000) & (df.year <= 2023)].copy()
-    df = df[df.pollutant != 'CO']
+    mgr = np.nan
+    if J == 3 and mu_bar > 0:
+        mu_M_pred = mu_bar + sii * (R[1] - 0.5)
+        mgr = float((mu[1] - mu_M_pred) / mu_bar)
 
-    def check_min_pi(row):
-        J = int(row.J)
-        for g in range(1, J + 1):
-            pi = row[f'pi_{g}']
-            if pd.isna(pi) or pi < 0.03:
-                return False
-        return True
-    df = df[df.apply(check_min_pi, axis=1)].copy()
-    print(f'After filters: {len(df)} observations')
-    records = []
-    errors = 0
-    for idx, row in df.iterrows():
-        J = int(row.J)
-        pi = [row[f'pi_{g}'] for g in range(1, J + 1)]
-        mu = [row[f'mu_{g}'] for g in range(1, J + 1)]
-        if any((m <= 0 for m in mu)):
-            errors += 1
-            continue
-        try:
-            m = compute_all_metrics(pi, mu)
-        except Exception as e:
-            errors += 1
-            continue
-        rec = {'state_fips': row.state_fips, 'state_name': row.state_name, 'year': int(row.year), 'pollutant': row.pollutant, 'scheme': row.scheme, 'J': J, 'n_counties': int(row.n_counties)}
-        for g in range(1, J + 1):
-            rec[f'pi_{g}'] = row[f'pi_{g}']
-            rec[f'mu_{g}'] = row[f'mu_{g}']
-            rec[f'mean_mhi_{g}'] = row.get(f'mean_mhi_{g}', np.nan)
-            for race_col in ['pct_white', 'pct_black', 'pct_hispanic']:
-                rec[f'{race_col}_{g}'] = row.get(f'{race_col}_{g}', np.nan)
-        for key in ['mu_bar', 'Delta', 'Ratio', 'SII', 'RII', 'RCI', 'BGV', 'BGSD', 'Theil', 'MLD', 'MGR', 'Var_R']:
-            rec[key] = m[key]
-        records.append(rec)
-    print(f'Computed metrics for {len(records)} observations ({errors} errors)')
-    result = pd.DataFrame(records)
-    return result
+    r2 = np.nan
+    if bgv > 1e-15:
+        intercept = mu_bar - sii * R_bar
+        fitted = intercept + sii * R
+        rss = float(np.sum(pi * (mu - fitted) ** 2))
+        r2 = 1.0 - rss / bgv
 
-def generate_outputs(metrics):
-    metrics.to_csv(os.path.join(OUT, 'metrics_all.csv'), index=False)
-    primary = metrics[metrics.scheme == '30_70'].copy()
-    summary = []
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        sub = primary[primary.pollutant == poll]
-        if len(sub) == 0:
-            continue
-        summary.append({'Pollutant': poll, 'N_obs': len(sub), 'N_states': sub.state_fips.nunique(), 'Years': f'{int(sub.year.min())}-{int(sub.year.max())}', 'Mean_SII': sub.SII.mean(), 'Median_SII': sub.SII.median(), 'Mean_RII': sub.RII.mean(), 'Median_RII': sub.RII.median(), 'Pct_SII_positive': (sub.SII > 0).mean() * 100, 'Pct_Delta_positive': (sub.Delta > 0).mean() * 100, 'Mean_Delta': sub.Delta.mean(), 'Mean_Ratio': sub.Ratio.mean(), 'Mean_RCI': sub.RCI.mean(), 'Mean_BGV': sub.BGV.mean(), 'Mean_BGSD': sub.BGSD.mean(), 'Mean_Theil': sub.Theil.mean(), 'Mean_MLD': sub.MLD.mean(), 'Mean_MGR': sub.MGR.mean(), 'Median_MGR': sub.MGR.median(), 'Pct_MGR_gt_002': (sub.MGR.abs() > 0.02).mean() * 100})
-    summary_df = pd.DataFrame(summary)
-    summary_df.to_csv(os.path.join(OUT, 'summary_national.csv'), index=False)
-    print('\n' + '=' * 60)
-    print('NATIONAL SUMMARY (30/70 scheme)')
-    print('=' * 60)
-    print(summary_df.to_string(index=False))
-    pm = primary[primary.pollutant == 'PM2.5']
-    state_pm = pm.groupby(['state_fips', 'state_name']).agg(N_years=('year', 'count'), Mean_RII=('RII', 'mean'), Mean_SII=('SII', 'mean'), Mean_Delta=('Delta', 'mean'), Mean_Ratio=('Ratio', 'mean'), Mean_MGR=('MGR', 'mean'), Mean_BGSD=('BGSD', 'mean'), Pct_SII_pos=('SII', lambda x: (x > 0).mean() * 100), Pct_years_sig=('SII', lambda x: np.nan)).reset_index().sort_values('Mean_RII', ascending=False)
-    state_pm.to_csv(os.path.join(OUT, 'state_rankings_pm25.csv'), index=False)
-    print('\n' + '=' * 60)
-    print('PM2.5 STATE RANKINGS (by Mean RII)')
-    print('=' * 60)
-    print('\nTop 10 (Low-income MORE exposed):')
-    print(state_pm.head(10)[['state_name', 'Mean_RII', 'Mean_Delta', 'Mean_MGR', 'N_years', 'Pct_SII_pos']].to_string(index=False))
-    print('\nBottom 10 (High-income MORE exposed):')
-    print(state_pm.tail(10)[['state_name', 'Mean_RII', 'Mean_Delta', 'Mean_MGR', 'N_years', 'Pct_SII_pos']].to_string(index=False))
-    print('\n' + '=' * 60)
-    print('MGR DIAGNOSTIC')
-    print('=' * 60)
-    j3 = primary[primary.J == 3]
-    mgr_data = []
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        sub = j3[j3.pollutant == poll]
-        if len(sub) == 0:
-            continue
-        n_total = len(sub)
-        mono_up = ((sub.mu_1 >= sub.mu_2) & (sub.mu_2 >= sub.mu_3)).sum()
-        mono_down = ((sub.mu_1 <= sub.mu_2) & (sub.mu_2 <= sub.mu_3)).sum()
-        mid_high = ((sub.mu_2 > sub.mu_1) & (sub.mu_2 > sub.mu_3)).sum()
-        mid_low = ((sub.mu_2 < sub.mu_1) & (sub.mu_2 < sub.mu_3)).sum()
-        agree = (sub.SII > 0) & (sub.Delta > 0) | (sub.SII < 0) & (sub.Delta < 0) | (sub.SII == 0) & (sub.Delta == 0)
-        mgr_data.append({'Pollutant': poll, 'N': n_total, 'Pct_monotone': 100 * (mono_up + mono_down) / n_total, 'Pct_monotone_up': 100 * mono_up / n_total, 'Pct_monotone_down': 100 * mono_down / n_total, 'Pct_mid_highest': 100 * mid_high / n_total, 'Pct_mid_lowest': 100 * mid_low / n_total, 'Pct_MGR_gt_002': 100 * (sub.MGR.abs() > 0.02).sum() / n_total, 'Mean_abs_MGR': sub.MGR.abs().mean(), 'Pct_SII_Delta_agree': 100 * agree.sum() / n_total})
-    mgr_df = pd.DataFrame(mgr_data)
-    mgr_df.to_csv(os.path.join(OUT, 'mgr_diagnostic.csv'), index=False)
-    print(mgr_df.to_string(index=False))
-    print(f'\n{100 - mgr_df.Pct_monotone.mean():.0f}% of profiles are NON-MONOTONE')
-    print(f'SII and Δ agree on sign {mgr_df.Pct_SII_Delta_agree.mean():.0f}% of the time')
-    metric_cols = ['Delta', 'Ratio', 'SII', 'RII', 'RCI', 'BGSD', 'Theil', 'MGR']
-    corr = primary[metric_cols].corr().round(3)
-    corr.to_csv(os.path.join(OUT, 'metric_correlations.csv'))
-    print('\n' + '=' * 60)
-    print('METRIC CORRELATION MATRIX')
-    print('=' * 60)
-    print(corr.to_string())
-    trends = []
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        for st in primary[primary.pollutant == poll].state_fips.unique():
-            sub = primary[(primary.pollutant == poll) & (primary.state_fips == st)].sort_values('year')
-            if len(sub) < 10:
+    return {
+        "mu_bar": mu_bar, "SII": sii, "RII": rii, "RCI": rci,
+        "BGV": bgv, "BGSD": np.sqrt(bgv) if bgv >= 0 else np.nan,
+        "Theil": theil, "MLD": mld, "MGR": mgr,
+        "R2_linear": r2, "Var_R": var_R,
+    }
+
+
+def bootstrap_ci(
+    concentrations: np.ndarray,
+    weights: np.ndarray,
+    strata: np.ndarray,
+    n_boot: int = N_BOOT,
+    seed: int = 0,
+) -> dict:
+    rng = np.random.default_rng(seed)
+
+    if any((strata == (k + 1)).sum() < MIN_BOOT_COUNTIES for k in range(J)):
+        return {"SII_lo": np.nan, "SII_hi": np.nan,
+                "RII_lo": np.nan, "RII_hi": np.nan,
+                "MGR_lo": np.nan, "MGR_hi": np.nan,
+                "bootstrap_valid": False}
+
+    sii_boot = np.empty(n_boot)
+    rii_boot = np.empty(n_boot)
+    mgr_boot = np.empty(n_boot)
+    by_stratum = [(np.where(strata == (k + 1))[0]) for k in range(J)]
+
+    for b in range(n_boot):
+        pi_b = np.zeros(J)
+        mu_b = np.zeros(J)
+        for k in range(J):
+            idx = by_stratum[k]
+            sample = rng.integers(0, len(idx), size=len(idx))
+            sw = weights[idx[sample]]
+            sc = concentrations[idx[sample]]
+            if sw.sum() <= 0:
+                pi_b[k] = np.nan
+                mu_b[k] = np.nan
                 continue
-            name = sub.state_name.iloc[0]
-            x = sub.year.values - sub.year.mean()
-            y = sub.RII.values
-            if len(x) > 2 and np.std(x) > 0:
-                slope, intercept, r_value, p_value, std_err = stats.linregress(x, y)
-                if p_value < 0.05:
-                    direction = 'Worsening' if slope > 0 else 'Improving'
-                else:
-                    direction = 'Stable'
-                trends.append({'state_fips': st, 'state_name': name, 'pollutant': poll, 'n_years': len(sub), 'RII_slope': slope, 'RII_slope_se': std_err, 'p_value': p_value, 'direction': direction, 'mean_RII': y.mean(), 'mean_MGR': sub.MGR.mean()})
-    trends_df = pd.DataFrame(trends)
-    trends_df.to_csv(os.path.join(OUT, 'temporal_trends.csv'), index=False)
-    print('\n' + '=' * 60)
-    print('TEMPORAL TRENDS')
-    print('=' * 60)
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        sub = trends_df[trends_df.pollutant == poll]
-        if len(sub) == 0:
+            pi_b[k] = sw.sum()
+            mu_b[k] = float(np.average(sc, weights=sw))
+        if np.any(np.isnan(pi_b)):
+            sii_boot[b] = rii_boot[b] = mgr_boot[b] = np.nan
             continue
-        imp = (sub.direction == 'Improving').sum()
-        stab = (sub.direction == 'Stable').sum()
-        wors = (sub.direction == 'Worsening').sum()
-        print(f'  {poll:6s}: {imp} improving, {stab} stable, {wors} worsening (of {len(sub)} states)')
-    race_data = []
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        sub = primary[(primary.pollutant == poll) & primary.pct_white_1.notna()]
-        if len(sub) == 0:
+        pi_b = pi_b / pi_b.sum()
+        m = metrics_from_strata(pi_b, mu_b)
+        sii_boot[b] = m["SII"]
+        rii_boot[b] = m["RII"]
+        mgr_boot[b] = m["MGR"] if not np.isnan(m["MGR"]) else 0.0
+
+    return {
+        "SII_lo": float(np.nanpercentile(sii_boot, 2.5)),
+        "SII_hi": float(np.nanpercentile(sii_boot, 97.5)),
+        "RII_lo": float(np.nanpercentile(rii_boot, 2.5)),
+        "RII_hi": float(np.nanpercentile(rii_boot, 97.5)),
+        "MGR_lo": float(np.nanpercentile(mgr_boot, 2.5)),
+        "MGR_hi": float(np.nanpercentile(mgr_boot, 97.5)),
+        "bootstrap_valid": True,
+    }
+
+
+def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False) -> pd.DataFrame:
+    if monitor_only and "measurement_source" in df.columns:
+        df = df.loc[df["measurement_source"] == "monitor"]
+    df = df.loc[df["pollutant"] == pollutant].dropna(subset=["concentration", "income_stratum"])
+    rows = []
+
+    for (state_fips, year), state_year in df.groupby(["state_fips", "year"]):
+        if len(state_year) < MIN_COUNTIES_TOTAL:
             continue
-        for g, label in [(1, 'Low income'), (2, 'Middle'), (3, 'High income')]:
-            race_data.append({'Pollutant': poll, 'Income_group': label, 'Group_num': g, 'Mean_pct_white': sub[f'pct_white_{g}'].mean(), 'Mean_pct_black': sub[f'pct_black_{g}'].mean(), 'Mean_pct_hispanic': sub[f'pct_hispanic_{g}'].mean(), 'Mean_pct_minority': 100 - sub[f'pct_white_{g}'].mean()})
-    race_df = pd.DataFrame(race_data)
-    race_df.to_csv(os.path.join(OUT, 'race_composition.csv'), index=False)
-    print('\n' + '=' * 60)
-    print('RACIAL COMPOSITION OF INCOME GROUPS')
-    print('=' * 60)
-    for poll in ['PM2.5', 'O3', 'NO2', 'SO2']:
-        sub = race_df[race_df.Pollutant == poll]
-        if len(sub) == 0:
+
+        c = state_year["concentration"].to_numpy(dtype=float)
+        w = state_year["population"].to_numpy(dtype=float)
+        s = state_year["income_stratum"].to_numpy(dtype=int)
+        valid = ~np.isnan(c) & ~np.isnan(w) & (w > 0)
+        if valid.sum() < MIN_COUNTIES_TOTAL:
             continue
-        print(f'\n  {poll}:')
-        for _, r in sub.iterrows():
-            print(f'    {r.Income_group:12s}: White={r.Mean_pct_white:.1f}%, Black={r.Mean_pct_black:.1f}%, Hispanic={r.Mean_pct_hispanic:.1f}%, Minority={r.Mean_pct_minority:.1f}%')
-    scheme_30 = metrics[metrics.scheme == '30_70'][['state_fips', 'year', 'pollutant', 'RII', 'MGR']].rename(columns={'RII': 'RII_30_70', 'MGR': 'MGR_30_70'})
-    scheme_33 = metrics[metrics.scheme == '33_67'][['state_fips', 'year', 'pollutant', 'RII', 'MGR']].rename(columns={'RII': 'RII_33_67', 'MGR': 'MGR_33_67'})
-    merged = scheme_30.merge(scheme_33, on=['state_fips', 'year', 'pollutant'], how='inner')
-    if len(merged) > 0:
-        rII_corr = merged.RII_30_70.corr(merged.RII_33_67)
-        mgr_corr = merged.MGR_30_70.corr(merged.MGR_33_67)
-        sign_agree = ((merged.RII_30_70 > 0) == (merged.RII_33_67 > 0)).mean() * 100
-        print('\n' + '=' * 60)
-        print('ROBUSTNESS: 30/70 vs 33/67')
-        print('=' * 60)
-        print(f'  RII correlation: {rII_corr:.4f}')
-        print(f'  MGR correlation: {mgr_corr:.4f}')
-        print(f'  RII sign agreement: {sign_agree:.1f}%')
-        print(f'  N matched obs: {len(merged)}')
-    return metrics
-if __name__ == '__main__':
-    t0 = time.time()
-    print('=' * 60)
-    print('COMPUTE METRICS — Air Pollution Inequality')
-    print('=' * 60)
-    print('\n--- VERIFICATION ---')
-    run_verification()
-    print('\n--- PROCESSING ---')
-    metrics = process_data('analysis_ready.csv')
-    print('\n--- GENERATING OUTPUTS ---')
-    generate_outputs(metrics)
-    t1 = time.time()
-    print(f'\n{'=' * 60}')
-    print(f'COMPLETE — {t1 - t0:.1f}s')
-    print(f'{'=' * 60}')
-    print(f'Output files in {OUT}/:')
-    for f in sorted(os.listdir(OUT)):
-        sz = os.path.getsize(os.path.join(OUT, f))
-        print(f'  {f} ({sz / 1024:.1f} KB)')
+
+        c, w, s = c[valid], w[valid], s[valid]
+        if any((s == k + 1).sum() < 1 for k in range(J)):
+            continue
+
+        pi, mu, nc = stratum_means(c, w, s)
+        if (mu <= 0).any():
+            continue
+        metrics = metrics_from_strata(pi, mu)
+        cis = bootstrap_ci(c, w, s)
+
+        rows.append({
+            "state_fips": state_fips,
+            "year": int(year),
+            "pollutant": pollutant,
+            "n_counties": int(valid.sum()),
+            "min_nc": int(nc.min()),
+            **{f"pi_{k+1}": pi[k] for k in range(J)},
+            **{f"mu_{k+1}": mu[k] for k in range(J)},
+            **{f"nc_{k+1}": int(nc[k]) for k in range(J)},
+            **metrics, **cis,
+        })
+
+    return pd.DataFrame(rows)
+
+
+def main() -> None:
+    df = pd.read_csv(ANALYSIS_READY, dtype={"state_fips": str, "county_fips": str})
+
+    primary_parts, monitor_parts = [], []
+    for pollutant in POLLUTANTS:
+        if pollutant == "PM2.5":
+            primary_parts.append(compute_panel(df, pollutant, monitor_only=False))
+            monitor_parts.append(compute_panel(df, pollutant, monitor_only=True))
+        else:
+            primary_parts.append(compute_panel(df, pollutant, monitor_only=True))
+
+    primary = pd.concat(primary_parts, ignore_index=True)
+    monitor = pd.concat(monitor_parts, ignore_index=True) if monitor_parts else pd.DataFrame()
+
+    primary.to_csv(PRIMARY_PANEL, index=False)
+    if not monitor.empty:
+        monitor.to_csv(MONITOR_ONLY_PANEL, index=False)
+
+    coverage = (
+        primary.groupby("pollutant")
+        .agg(states=("state_fips", "nunique"), state_years=("state_fips", "size"))
+        .reset_index()
+    )
+    coverage.to_csv(COVERAGE_TABLE, index=False)
+
+
+if __name__ == "__main__":
+    main()

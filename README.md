@@ -1,8 +1,30 @@
-# Air pollution exposure inequality across income and racial groups in U.S. states, 2000–2023
+# Air pollution exposure inequality across U.S. income and racial groups, 2000–2023
 
-This repository contains the analysis code, derived data, and figures that accompany the manuscript *"Air pollution exposure inequality across income and racial groups in U.S. states, 2000–2023."*
+This repository contains the analysis code, derived data, and figures that
+accompany the manuscript
 
-The analysis characterizes income- and race-based air-pollution exposure gradients across 42 U.S. states and 24 years using U.S. EPA Air Quality System (AQS) monitor data for four criteria pollutants (PM₂.₅, NO₂, O₃, SO₂) and U.S. Census American Community Survey (ACS) 5-year demographic estimates. In addition to six established inequality metrics (SII, RII, RCI, BGV, Theil, MLD), the analysis defines the **Middle-Group Residual (MGR)**, a signed, dimensionless diagnostic statistic that quantifies the deviation of the middle-income stratum from the SII linear fit on a three-stratum (30 / 40 / 30) population partition.
+> *Air pollution exposure inequality across U.S. income and racial groups,
+> 2000–2023: a hybrid monitor–satellite analysis with two new shape diagnostics.*
+
+The analysis characterises income- and race-based air-pollution exposure
+gradients across the contiguous United States and 24 years (2000–2023) for four
+criteria pollutants. PM₂.₅ uses a hybrid panel (monitor measurements where
+available, WUSTL ACAG V6.GL.03 satellite-fused estimates elsewhere) covering
+all 45 contiguous states with sufficient county coverage. NO₂, O₃ and SO₂ use
+monitor-equipped county panels covering 17, 37 and 22 states respectively.
+
+In addition to six established between-stratum inequality metrics (SII, RII,
+RCI, between-group variance, the Theil index, mean log deviation), the analysis
+defines two named, dimensionless diagnostic statistics:
+
+- The **Middle-Group Residual (MGR)** — the signed dimensionless residual of
+  the middle-income stratum from the SII linear fit on a three-stratum (30 / 40
+  / 30) population partition. Generalises to four- and five-strata partitions
+  via the Mean Absolute Interior Residual (MAIR).
+- The **Within-Stratum Slope Heterogeneity (WSSH)** — the standard deviation of
+  within-stratum income–exposure correlations across the partition,
+  normalised to the unit interval, capturing within-stratum gradient
+  sign-flip patterns that between-stratum metrics are blind to.
 
 ## Repository structure
 
@@ -14,79 +36,127 @@ air-pollution-exposure-inequality/
 ├── requirements.txt
 ├── .gitignore
 ├── src/
-│   ├── download_and_prep.py       EPA AQS + Census ACS -> analysis_ready.csv
-│   ├── compute_metrics.py         All metrics across the four partition schemes
-│   ├── compute_metrics_v2.py      Primary 30/70 J=3 panel with bootstrap CIs
-│   └── make_figures.py            Main-body figures from the primary panel
+│   ├── download_data.py            EPA AQS + Census ACS download
+│   ├── build_satellite_panel.py    WUSTL ACAG V6.GL.03 PM2.5 → county aggregation
+│   ├── build_county_panel.py       Monitor + satellite → analysis_ready.csv
+│   ├── build_race_panel.py         Race-stratified replication panel
+│   ├── compute_metrics.py          Six standard metrics + MGR + bootstrap CIs
+│   ├── compute_wssh.py             Within-Stratum Slope Heterogeneity
+│   ├── compute_mair.py             MAIR generalisation at J = 3, 4, 5
+│   ├── compute_temporal_trends.py  OLS with Newey-West HAC standard errors
+│   ├── make_figures.py             Seven main-text figures
+│   └── make_graphical_abstract.py  Two-panel graphical abstract
 ├── data/
-│   ├── README.md
-│   ├── analysis_ready.csv         12,064 state-pollutant-year observations
-│   ├── metrics_all.csv            7,229 panels across J ∈ {3, 4, 5} schemes
-│   ├── metrics_v2_primary.csv     2,280 primary 30/70 panels with bootstrap
-│   └── (supporting summary CSVs)
+│   ├── README.md                   Schema for every CSV in this directory
+│   ├── analysis_ready.csv          County-level panel with stratum aggregations
+│   ├── primary_panel.csv           State × pollutant × year inequality metrics (J = 3, 30/70)
+│   ├── monitor_only_panel.csv      PM2.5 monitor-only counterpart for the comparison
+│   ├── race_stratified_panel.csv   Race-stratified replication
+│   ├── temporal_trends.csv         Cross-state mean trend regressions with HAC SEs
+│   ├── mair_generalization.csv     MAIR exceedance rates at J = 3, 4, 5
+│   └── coverage.csv                State coverage by pollutant
 ├── figures/
 │   ├── fig1_national_temporal.{pdf,png}
 │   ├── fig2_state_rankings_pm25.{pdf,png}
 │   ├── fig3_heatmap.{pdf,png}
 │   ├── fig4_mgr_vs_sii.{pdf,png}
-│   └── fig5_profile_examples.{pdf,png}
+│   ├── fig5_profile_examples.{pdf,png}
+│   ├── fig6_satellite_comparison.{pdf,png}
+│   ├── fig7_coverage.{pdf,png}
+│   └── graphical_abstract.{pdf,png}
 └── docs/
-    └── metric_definitions.md
+    └── metric_definitions.md       Formal definitions of every metric, MGR
+                                    proposition with proofs, MAIR + WSSH derivations
 ```
 
 ## Requirements
 
-Python 3.10 or later. All dependencies are listed in `requirements.txt`:
+Python 3.10 or later. Dependencies:
 
 ```
 pip install -r requirements.txt
 ```
 
-The primary dependencies are `numpy`, `pandas`, `scipy`, `matplotlib`, and `requests`.
+The analysis depends on `numpy`, `pandas`, `scipy`, `statsmodels` (for Newey-West
+HAC standard errors), `matplotlib` and `requests`.
 
 ## Reproducing the analysis
 
-### Option A: reproduce from derived data (fast)
+### Option A — from derived data (fast, no network)
 
-The committed CSVs in `data/` are sufficient to reproduce every number and figure in the manuscript without re-downloading raw EPA or Census files.
+The committed CSVs in `data/` are sufficient to reproduce every number in the
+manuscript without re-downloading raw EPA, Census or satellite data. Total
+runtime is approximately five to ten minutes on a laptop, dominated by the
+1,000-replicate within-stratum bootstrap on 2,361 panels.
+
+The figures committed under `figures/` are the typeset versions used in the
+manuscript. Running `make_figures.py` regenerates plain-style versions of each
+figure from `data/primary_panel.csv` and overwrites the typeset versions; the
+data points and statistics are identical, only the typography differs.
 
 ```
-python src/compute_metrics_v2.py
+python src/compute_metrics.py
+python src/compute_wssh.py
+python src/compute_mair.py
+python src/compute_temporal_trends.py
 python src/make_figures.py
+python src/make_graphical_abstract.py
 ```
 
-The first command re-derives `metrics_v2_primary.csv` (the 2,280-row primary panel with bootstrap confidence intervals) from `analysis_ready.csv`. The second command produces all five main-body figures in `figures/` from the primary panel.
-
-### Option B: reproduce from raw sources (full pipeline)
+### Option B — from raw sources (full pipeline)
 
 To rebuild `analysis_ready.csv` from the original public data sources:
 
 ```
-python src/download_and_prep.py
+python src/download_data.py
+python src/build_satellite_panel.py
+python src/build_county_panel.py
+python src/build_race_panel.py
 python src/compute_metrics.py
-python src/compute_metrics_v2.py
+python src/compute_wssh.py
+python src/compute_mair.py
+python src/compute_temporal_trends.py
 python src/make_figures.py
+python src/make_graphical_abstract.py
 ```
 
-`download_and_prep.py` downloads 24 years of EPA AQS annual concentration files and Census ACS 5-year demographic estimates, then builds the county-level analytic panel. Runtime is approximately 8–12 minutes on a 24-core workstation with a fast network connection. The script caches intermediate files under `pipeline_data/` for instant subsequent reruns.
+`download_data.py` retrieves 24 years of EPA AQS annual concentration files and
+Census ACS 5-year demographic estimates. `build_satellite_panel.py` aggregates
+the WUSTL ACAG V6.GL.03 satellite-fused PM₂.₅ raster to the county level. Total
+runtime for the full pipeline is approximately one to two hours, dominated by
+the satellite raster aggregation; the EPA + Census download takes 8–12 minutes.
 
-## Data
+## Data sources
 
-Raw sources (not committed; see `data/README.md`):
+Raw inputs (not committed; documented in `data/README.md`):
 
-- EPA Air Quality System annual concentration files: https://aqs.epa.gov/aqsweb/airdata/download_files.html
-- U.S. Census ACS 5-year estimates via the Census Data API: https://www.census.gov/programs-surveys/acs/data.html
+- **EPA Air Quality System** annual concentration files, 2000–2023:
+  https://aqs.epa.gov/aqsweb/airdata/download_files.html
+- **U.S. Census ACS 5-year estimates** via the Census Data API:
+  https://api.census.gov/data
+- **WUSTL Atmospheric Composition Analysis Group V6.GL.03** satellite-fused
+  PM₂.₅ product:
+  https://registry.opendata.aws/surface-pm2-5-v6gl/
 
-Derived files in `data/` are documented in `data/README.md` with column-level dictionaries.
+Derived files in `data/` are documented in `data/README.md` with column-level
+schemas.
 
 ## Metric definitions
 
-See `docs/metric_definitions.md` for the formal definitions of SII, RII, RCI, BGV, the Theil T index, MLD, and MGR, together with the ANOVA-type identity relating MGR to the SII residual sum of squares on the three-stratum partition.
+`docs/metric_definitions.md` contains the formal definitions of SII, RII, RCI,
+the between-group variance and standard deviation, the Theil T index, the mean
+log deviation, the MGR, the MAIR generalisation to J ≥ 4, and the WSSH; with
+the proposition that the SII residual sum of squares is determined entirely by
+MGR² (with proof) and the proof that WSSH is bounded on the unit interval.
 
 ## License
 
-The code and derived data are released under the MIT License (see `LICENSE`). Raw EPA and Census data are public-domain U.S. government data.
+The analysis code and the committed derived data are released under the MIT
+License (see `LICENSE`). EPA AQS and Census ACS data are public-domain U.S.
+government data. The WUSTL ACAG V6.GL.03 product is released under the
+Atmospheric Composition Analysis Group's data-use policy.
 
 ## Citation
 
-If you use this code or the derived datasets, please cite the accompanying manuscript. A machine-readable citation record is provided in `CITATION.cff`.
+If you use this code or the committed datasets, please cite the accompanying
+manuscript. A machine-readable citation record is in `CITATION.cff`.

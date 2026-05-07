@@ -1,120 +1,119 @@
 # Metric definitions
 
-This document gives the formal definitions of the seven inequality metrics computed by `src/compute_metrics.py` and `src/compute_metrics_v2.py`, together with the identity that relates the Middle-Group Residual (MGR) to the SII linear fit on a three-stratum partition.
+Notation. The contiguous United States is partitioned into states. Within each
+state-pollutant-year, counties are stratified into J ordered groups by
+cumulative population share of the county-level rank variable
+(median household income for the primary panel; non-White population share for
+the race-stratified panel). Let π_g be the population share of stratum g, μ_g
+its population-weighted mean concentration, and ȳ = Σ π_g · μ_g the overall
+population-weighted mean. The stratum rank midpoint is
 
-## Notation
+    R_g = Σ_{h: rank(h) > rank(g)} π_h + π_g / 2
 
-For a given state-pollutant-year with $J$ income strata (in this work, the primary sample uses $J = 3$ under the 30/70 partition):
+so that R is decreasing in the underlying rank variable when stratum 1
+corresponds to the highest values, and increasing otherwise. Throughout this
+file the convention is stratum 1 = lowest income (or lowest non-White share),
+stratum J = highest.
 
-- $Y_k$ = population-weighted mean pollutant concentration of stratum $k$, for $k = 1, \dots, J$. Stratum 1 is the lowest-income stratum; stratum $J$ is the highest-income stratum. Units are the native AQS reporting units for the pollutant (µg/m³ for PM2.5 and SO2; ppm for O3; ppb for NO2; ppm for CO).
-- $\pi_k$ = population share of stratum $k$, with $\sum_k \pi_k = 1$.
-- $R_k$ = midpoint cumulative population rank of stratum $k$, computed by reversing the stratum order so that the lowest-income stratum receives the highest rank. Concretely, if $\pi^{\text{rev}} = (\pi_J, \pi_{J-1}, \dots, \pi_1)$, then $R_k^{\text{rev}} = \sum_{j < k} \pi_j^{\text{rev}} + \pi_k^{\text{rev}} / 2$, and $R_k = R_{J-k+1}^{\text{rev}}$. This places the lowest-income stratum near $R \approx 1$ and the highest-income stratum near $R \approx 0$, so a positive SII corresponds to higher exposure among lower-income strata.
-- $\bar{Y} = \sum_k \pi_k Y_k$ = population-weighted overall mean concentration.
-- $\bar{R} = \sum_k \pi_k R_k = 0.5$.
+## Between-stratum metrics
 
-## Equation 1 — Slope Index of Inequality (SII)
+**Tail-to-tail difference and ratio.** Δ = μ_1 − μ_J and Ratio = μ_1 / μ_J.
 
-The SII is the slope coefficient of the population-weighted ordinary least squares regression of $Y_k$ on $R_k$:
+**Slope Index of Inequality (SII).** Population-weighted ordinary least
+squares slope of stratum mean concentration on stratum rank midpoint:
 
-$$
-Y_k = \beta_0 + \beta_1 R_k + \varepsilon_k, \qquad \mathrm{SII} = \hat{\beta}_1.
-$$
+    SII = Σ π_g · (R_g − R̄) · (μ_g − ȳ)  /  Σ π_g · (R_g − R̄)²
 
-In closed form, with $\mathrm{Var}(R) = \sum_k \pi_k (R_k - \bar{R})^2$ and $\mathrm{Cov}(R, Y) = \sum_k \pi_k (R_k - \bar{R})(Y_k - \bar{Y})$:
+where R̄ = Σ π_g · R_g.
 
-$$
-\mathrm{SII} = \frac{\mathrm{Cov}(R, Y)}{\mathrm{Var}(R)}.
-$$
+**Relative Index of Inequality (RII).** RII = SII / ȳ. Dimensionless.
 
-SII has the units of $Y$. A positive SII means higher exposure among lower-income strata.
+**Relative Concentration Index (RCI).**
 
-## Equation 2 — Relative Index of Inequality (RII)
+    RCI = (2 / ȳ) · Σ π_g · (R_g − R̄) · μ_g
 
-$$
-\mathrm{RII} = \frac{\mathrm{SII}}{\bar{Y}}.
-$$
+**Between-Group Variance and Standard Deviation.**
 
-RII is dimensionless. It expresses the SII slope as a fraction of the state-year mean concentration.
+    BGV = Σ π_g · (μ_g − ȳ)²,    BGSD = √BGV
 
-## Equation 3 — Relative Concentration Index (RCI)
+**Theil T index.**
 
-$$
-\mathrm{RCI} = \frac{2}{\bar{Y}} \sum_{k=1}^{J} \pi_k (2 R_k - 1) Y_k.
-$$
+    Theil = Σ π_g · (μ_g / ȳ) · log(μ_g / ȳ)
 
-RCI is the covariance-based relative index of inequality in the Kakwani–Wagstaff form.
+**Mean Log Deviation (MLD).**
 
-## Equation 4 — Distribution-summary metrics
+    MLD = Σ π_g · log(ȳ / μ_g)
 
-Between-group variance:
+## Middle-Group Residual (MGR)
 
-$$
-\mathrm{BGV} = \sum_{k=1}^{J} \pi_k (Y_k - \bar{Y})^2.
-$$
+At J = 3 the SII linear fit can be evaluated at every stratum, producing
+three fitted values and three residuals e_g = μ_g − [ȳ + SII · (R_g − R̄)].
+The MGR is the signed residual at the middle stratum, normalised by the
+population-weighted mean concentration:
 
-Between-group standard deviation: $\mathrm{BGSD} = \sqrt{\mathrm{BGV}}$.
+    MGR = e_2 / ȳ = (μ_2 − [ȳ + SII · (R_2 − R̄)]) / ȳ
 
-Theil $T$ index:
+**Properties.** At J = 3:
 
-$$
-\mathrm{Theil} = \sum_{k=1}^{J} \pi_k \, \frac{Y_k}{\bar{Y}} \, \log \frac{Y_k}{\bar{Y}}.
-$$
+  (i)   MGR is dimensionless and invariant under proportional rescaling of
+        all stratum means.
+  (ii)  MGR = 0 if and only if μ_1, μ_2, μ_3 lie on a line in R_g.
+  (iii) MGR > 0 indicates the middle-income stratum lies above the SII linear
+        prediction; MGR < 0 indicates it lies below.
+  (iv)  The residual sum of squares from the SII linear fit is determined
+        entirely by MGR:
 
-Mean Log Deviation:
+            Σ π_g · e_g² = c(π) · MGR² · ȳ²
 
-$$
-\mathrm{MLD} = \sum_{k=1}^{J} \pi_k \, \log \frac{\bar{Y}}{Y_k}.
-$$
+        where c(π) > 0 depends only on the partition population shares.
 
-These three metrics discard the ordering of $R_k$ and treat the strata as an unordered set.
+The proof of (iv) follows from the population-weighted OLS first-order
+conditions Σ π_g · e_g = 0 and Σ π_g · R_g · e_g = 0, which leave one
+residual degree of freedom at J = 3. Solving for e_1 and e_3 in terms of
+e_2 and substituting yields the quadratic-in-MGR closed form above.
 
-## Equation 5 — Middle-Group Residual (MGR)
+## Mean Absolute Interior Residual (MAIR) — generalisation to J ≥ 3
 
-MGR is defined on the three-stratum partition ($J = 3$). Let $\hat{Y}_M = \hat{\beta}_0 + \hat{\beta}_1 R_2$ denote the SII-regression prediction at the middle-stratum rank. The MGR is the signed deviation of the observed middle-stratum mean from that prediction, normalized by the overall mean:
+For an arbitrary J-stratum partition, define interior residuals as the SII
+residuals at the J − 2 middle strata (g = 2, …, J − 1). The MAIR is the
+mean absolute interior residual normalised by ȳ:
 
-$$
-\mathrm{MGR} = \frac{Y_2 - \hat{Y}_M}{\bar{Y}}.
-$$
+    MAIR_J = (1 / (J − 2)) · Σ_{g = 2}^{J − 1} |e_g| / ȳ
 
-Equivalently, using $\hat{\beta}_0 = \bar{Y} - \mathrm{SII} \cdot \bar{R}$ and $\bar{R} = 0.5$:
+At J = 3 the MAIR reduces to |MGR|. At J = 4 and J = 5 it averages absolute
+residuals over the interior strata. Higher partition resolutions cannot
+artificially reduce the MAIR below the J = 3 |MGR|: a state-year that is
+non-linear at J = 3 is non-linear at J ≥ 4 by the same operational test.
 
-$$
-\mathrm{MGR} = \frac{Y_2 - \bar{Y} - \mathrm{SII} \cdot (R_2 - 0.5)}{\bar{Y}}.
-$$
+## Within-Stratum Slope Heterogeneity (WSSH)
 
-MGR is dimensionless and retains its sign. $\mathrm{MGR} > 0$ indicates that the middle-income stratum is exposed *more* than the SII linear gradient predicts; $\mathrm{MGR} < 0$ indicates the middle stratum is *less* exposed than predicted.
+For each stratum g with at least three counties, let ρ_g be the Pearson
+correlation between county concentration and county rank within the stratum.
+The WSSH is the standard deviation of ρ_g across the partition, normalised
+to the unit interval:
 
-The threshold $|\mathrm{MGR}| > 0.02$ used throughout the manuscript corresponds to a middle-stratum deviation of at least 2% of the state-year mean concentration.
+    WSSH = sd_g(ρ_g) / √2
 
-## MGR identity (Appendix A of the manuscript)
+**Properties.**
 
-The population-weighted least-squares normal equations impose two linear constraints on the three residuals $\hat{e}_k = Y_k - (\hat{\beta}_0 + \hat{\beta}_1 R_k)$:
+  (i)   WSSH ∈ [0, 1]. Maximum is achieved when one stratum has ρ = +1 and
+        another has ρ = −1.
+  (ii)  WSSH = 0 if and only if all within-stratum correlations are equal.
+  (iii) Sign-flip indicator: WSSH > 0 with at least one positive and one
+        negative ρ_g identifies a state-year in which the within-stratum
+        gradient direction is heterogeneous across the partition.
 
-$$
-\sum_{k=1}^{3} \pi_k \hat{e}_k = 0, \qquad \sum_{k=1}^{3} \pi_k R_k \hat{e}_k = 0.
-$$
+## Bootstrap inference
 
-With three strata and two constraints, the three residuals have one degree of freedom: the middle-stratum residual $\hat{e}_2$ determines the two tail residuals through
+For each state-pollutant-year, the 95% percentile bootstrap interval for SII,
+RII, and MGR is constructed by resampling counties with replacement *within
+each stratum* and recomputing the population-weighted stratum means and the
+metric. The default replicate count is B = 1000. Validity requires at least
+three counties in every stratum.
 
-$$
-\hat{e}_1 = -\frac{\pi_2 (R_3 - R_2)}{\pi_1 (R_3 - R_1)} \, \hat{e}_2, \qquad
-\hat{e}_3 = -\frac{\pi_2 (R_2 - R_1)}{\pi_3 (R_3 - R_1)} \, \hat{e}_2.
-$$
+## Temporal trend inference
 
-Since $\mathrm{MGR} = \hat{e}_2 / \bar{Y}$, the MGR determines the full residual vector up to the partition-specific rescaling above.
-
-The population-weighted ANOVA-type identity is
-
-$$
-\sum_{k=1}^{3} \pi_k (Y_k - \bar{Y})^2
-  = \mathrm{SII}^2 \cdot \mathrm{Var}(R_k)
-  + \sum_{k=1}^{3} \pi_k \hat{e}_k^2,
-$$
-
-decomposing the total between-stratum variance into an SII-explained component and a residual component. The MGR captures the residual component in a single dimensionless summary.
-
-An $L_1$–$L_2$ bound follows from Cauchy–Schwarz applied to $\hat{e}_2^2$:
-
-$$
-|\mathrm{MGR}| \leq \frac{1}{\bar{Y}} \left( \sum_{k=1}^{3} \pi_k \hat{e}_k^2 \right)^{1/2} \cdot \frac{1}{\sqrt{\pi_2}}.
-$$
+Cross-state mean RII and mean |MGR| are aggregated to a single annual value
+per pollutant. The 24-observation series is regressed on year using ordinary
+least squares with Newey-West heteroskedasticity-and-autocorrelation-consistent
+standard errors at lag 3. P-values reported as "HAC" use this correction.

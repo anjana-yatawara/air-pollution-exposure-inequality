@@ -1,219 +1,150 @@
 # Data dictionary
 
-This directory contains the derived datasets used by the analysis. Raw data sources (EPA AQS annual monitor files and Census ACS 5-year estimates) are public and are documented at the bottom of this file.
+This directory contains the derived datasets used by the analysis. Raw inputs
+(EPA AQS annual monitor files, Census ACS 5-year estimates, and the WUSTL ACAG
+V6.GL.03 satellite-fused PM2.5 product) are public; download instructions are
+at the bottom of this file.
 
-All files are UTF-8 encoded CSVs with column headers on the first line.
+All files are UTF-8 encoded CSVs with column headers on the first line. State
+FIPS codes are zero-padded two-character strings; county FIPS codes are
+zero-padded five-character strings.
 
 ---
 
 ## `analysis_ready.csv`
 
-The county-to-state-level analytic panel built from EPA AQS and Census ACS data. Every row is a single *state × pollutant × year × partition-scheme* observation containing the income-stratum means, population shares, and demographic composition for that state-year under the given stratification scheme.
-
-**Shape:** 12,064 rows × 57 columns. This is the pre-metric panel; metric computation is downstream.
-
-**Schema.** The file uses a *generic-up-to-five-groups* layout: columns `pi_k`, `mu_k`, `n_counties_k`, `n_monitors_k`, `mean_mhi_k`, `mean_lat_k`, `mean_lon_k`, `pct_white_k`, `pct_black_k`, `pct_hispanic_k` are present for `k = 1, 2, 3, 4, 5`. Groups `4` and `5` are `NaN` whenever `J < 4` or `J < 5` respectively.
+The county × pollutant × year analytic panel with attached demographics. Every
+row is one county × pollutant × year observation.
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `state_fips` | str | Two-digit state FIPS code (zero-padded) |
-| `state_name` | str | State name |
-| `year` | int | Calendar year, 2000–2023 |
-| `pollutant` | str | One of `PM2.5`, `O3`, `NO2`, `SO2`, `CO` |
-| `scheme` | str | Partition scheme: `30_70`, `33_67`, `25_50_75`, `20_40_60_80` |
-| `J` | int | Number of income strata implied by `scheme` (3, 3, 4, or 5) |
-| `n_counties` | int | Number of counties in the state-pollutant-year |
-| `pi_k` | float | Population share of stratum `k`, `k ∈ {1, …, J}` |
-| `mu_k` | float | Population-weighted mean pollutant concentration of stratum `k`, in native AQS units (µg/m³ for PM2.5 and SO2; ppm for O3; ppb for NO2; ppm for CO) |
-| `n_counties_k` | int | Number of counties falling into stratum `k` |
-| `n_monitors_k` | int | Number of AQS monitors in the counties of stratum `k` |
-| `mean_mhi_k` | float | Population-weighted mean household income in stratum `k` (USD) |
-| `mean_lat_k` | float | Population-weighted mean latitude of the monitors in stratum `k` |
-| `mean_lon_k` | float | Population-weighted mean longitude of the monitors in stratum `k` |
-| `pct_white_k` | float | Percent non-Hispanic White population in stratum `k` |
-| `pct_black_k` | float | Percent non-Hispanic Black population in stratum `k` |
-| `pct_hispanic_k` | float | Percent Hispanic or Latino population in stratum `k` |
-
-Stratum ordering convention: `k = 1` is the lowest-income stratum; `k = J` is the highest-income stratum.
+| `county_fips` | str | Five-character county FIPS |
+| `state_fips` | str | Two-character state FIPS |
+| `pollutant` | str | One of `PM2.5`, `NO2`, `O3`, `SO2`, `CO` |
+| `year` | int | Calendar year, 2000-2023 |
+| `concentration` | float | Annual mean concentration in native AQS units (µg/m³ for PM2.5 and SO2; ppm for O3 and CO; ppb for NO2) |
+| `n_monitors` | int | Number of monitors backing the value (0 if satellite-derived) |
+| `measurement_source` | str | `monitor` or `satellite` (PM2.5 only; the other pollutants are monitor-only) |
+| `population` | float | County population from ACS 5-year estimate covering this year |
+| `median_household_income` | float | County median household income (USD) |
+| `pct_nonwhite` | float | Percent non-Hispanic non-White population (may be `NaN` for a small fraction of county-years where ACS race data is unavailable) |
+| `income_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 income partition. Computed at the state level using the cumulative population share of *all* counties with income data, regardless of whether the county has an EPA monitor; this matches the pipeline used in the manuscript. |
+| `race_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 race partition (cumulative population share of county non-White share). `NaN` if the county lacks ACS race data. |
 
 ---
 
-## `metrics_all.csv`
+## `primary_panel.csv`
 
-The inequality-metric panel produced by `src/compute_metrics.py`. One row per state-pollutant-year-scheme panel that passes the *first-stage* inclusion filter (`n_counties >= J` and all strata populated). The metric columns are added to the `analysis_ready.csv` schema.
-
-**Shape:** 7,229 rows × 49 columns.
-
-Additional columns beyond `analysis_ready.csv`:
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `mu_bar` | float | Population-weighted overall mean concentration, Σ πₖ · μₖ |
-| `Delta` | float | Tail-to-tail absolute difference, μ₁ − μ_J |
-| `Ratio` | float | Tail-to-tail ratio, μ₁ / μ_J |
-| `SII` | float | Slope Index of Inequality (population-weighted OLS slope) |
-| `RII` | float | Relative Index of Inequality, SII / mu_bar |
-| `RCI` | float | Relative Concentration Index |
-| `BGV` | float | Between-Group Variance, Σ πₖ (μₖ − mu_bar)² |
-| `BGSD` | float | Between-Group Standard Deviation, √BGV |
-| `Theil` | float | Theil T index |
-| `MLD` | float | Mean Log Deviation |
-| `MGR` | float | Middle-Group Residual (defined only when J = 3; `NaN` otherwise) |
-| `Var_R` | float | Variance of the rank midpoints under population weighting |
-
-See `docs/metric_definitions.md` for the formulas.
-
----
-
-## `metrics_v2_primary.csv`
-
-The *primary inferential sample* used throughout the manuscript: 30/70 partition (J = 3), filtered to state-pollutant-years with at least 6 counties total and at least one county per stratum. Bootstrap confidence intervals and permutation p-values added.
-
-**Shape:** 2,280 rows × 40 columns.
-
-Additional columns beyond `metrics_all.csv`:
+The state × pollutant × year inequality-metrics panel under the J = 3, 30/70
+income partition. PM2.5 uses the satellite-augmented county dataset (45 states);
+NO2, O3 and SO2 use the monitor-equipped county subset (17, 37 and 22 states
+respectively).
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `min_nc` | int | Minimum of `nc_1`, `nc_2`, `nc_3` — smallest stratum county count |
-| `nc_1`, `nc_2`, `nc_3` | int | Counties in each stratum (renamed from `n_counties_k`) |
-| `SII_lo`, `SII_hi` | float | 2.5th and 97.5th percentile of 500-replicate cluster bootstrap for SII |
+| `state_fips` | str | Two-character state FIPS |
+| `year` | int | Calendar year |
+| `pollutant` | str | PM2.5 / NO2 / O3 / SO2 |
+| `n_counties` | int | Number of counties in this state-pollutant-year |
+| `min_nc` | int | Minimum stratum county count |
+| `pi_k` | float | Population share of stratum k = 1, 2, 3 |
+| `mu_k` | float | Population-weighted mean concentration of stratum k |
+| `nc_k` | int | Counties falling into stratum k |
+| `mu_bar` | float | Σ π_k · μ_k |
+| `SII`, `RII`, `RCI`, `BGV`, `BGSD`, `Theil`, `MLD` | float | Six standard between-stratum metrics |
+| `MGR` | float | Middle-Group Residual |
+| `R2_linear` | float | R² of the SII linear fit |
+| `Var_R` | float | Variance of stratum rank midpoints |
+| `SII_lo`, `SII_hi` | float | 95% percentile bootstrap interval for SII |
 | `RII_lo`, `RII_hi` | float | Same, for RII |
 | `MGR_lo`, `MGR_hi` | float | Same, for MGR |
-| `bootstrap_valid` | bool | `True` iff `min_nc >= 3` (bootstrap produces valid CI) |
-| `perm_p` | float | Permutation-test p-value for H₀: SII = 0 (null: shuffle income ranks within state-year) |
-| `SII_sig_05` | bool | `perm_p < 0.05` |
-| `SII_sig_01` | bool | `perm_p < 0.01` |
-| `R2_linear` | float | R² of the SII linear fit to the three stratum means |
+| `bootstrap_valid` | bool | True iff every stratum has at least 3 counties |
+| `WSSH` | float | Within-Stratum Slope Heterogeneity (added by `compute_wssh.py`) |
+| `sign_flip` | bool | True iff at least one stratum has ρ > 0 and another has ρ < 0 |
 
 ---
 
-## `summary_national.csv`
+## `monitor_only_panel.csv`
 
-National-aggregate summary, one row per pollutant. Numbers in this file populate **Table 1** of the manuscript.
-
-**Shape:** 4 rows × 20 columns.
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `Pollutant` | str | PM2.5 / NO2 / O3 / SO2 |
-| `N_obs` | int | Number of state-pollutant-year panels in the primary sample |
-| `N_states` | int | Number of states represented |
-| `Years` | str | Year range, e.g. `2000-2023` |
-| `Mean_SII`, `Median_SII` | float | Central tendency of SII across state-pollutant-years |
-| `Mean_RII`, `Median_RII` | float | Same for RII |
-| `Pct_SII_positive` | float | Percentage of state-years with SII > 0 |
-| `Pct_Delta_positive` | float | Percentage of state-years with tail-to-tail Delta > 0 |
-| `Mean_Delta`, `Mean_Ratio` | float | Central tendency of tail-to-tail gap and ratio |
-| `Mean_RCI`, `Mean_BGV`, `Mean_BGSD`, `Mean_Theil`, `Mean_MLD` | float | Central tendency of the remaining five metrics |
-| `Mean_MGR`, `Median_MGR` | float | Central tendency of the signed MGR |
-| `Pct_MGR_gt_002` | float | Percentage of state-years with `|MGR| > 0.02` (the non-linearity threshold) |
+The PM2.5 panel restricted to counties with quality-passed EPA AQS monitors
+(no satellite augmentation). Same schema as `primary_panel.csv`. Used for the
+monitor-vs-satellite cross-panel comparison in `figures/fig6_satellite_comparison.pdf`.
 
 ---
 
-## `state_rankings_pm25.csv`
+## `race_stratified_panel.csv`
 
-State-pooled PM2.5 rankings used to build Figure 2 and the top-5 / bottom-5 state narratives in Results §3.2.
-
-**Shape:** 40 rows × 11 columns. One row per state that appears in the PM2.5 primary sample, ordered by `Mean_RII`.
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `state_fips`, `state_name` | str | State identifiers |
-| `N_years` | int | Number of PM2.5 state-years contributed |
-| `Mean_RII`, `Mean_SII`, `Mean_Delta`, `Mean_Ratio`, `Mean_MGR`, `Mean_BGSD` | float | State-pooled central tendencies |
-| `Pct_SII_pos` | float | Percentage of the state's PM2.5 years with SII > 0 |
-| `Pct_years_sig` | float | Percentage of state-years with permutation p < 0.05 (may be `NaN` when the v1 pipeline did not compute permutation tests) |
-
----
-
-## `race_composition.csv`
-
-Race-composition averages at the three income-stratum levels, per pollutant. Supports the race × income discussion in Results §3.2.
-
-**Shape:** 12 rows × 7 columns. Three rows per pollutant (Low / Middle / High income).
-
-| Column | Type | Description |
-| --- | --- | --- |
-| `Pollutant` | str | PM2.5 / NO2 / O3 / SO2 |
-| `Income_group` | str | `Low income` / `Middle` / `High income` |
-| `Group_num` | int | 1, 2, or 3 |
-| `Mean_pct_white` | float | Mean non-Hispanic White share across state-years |
-| `Mean_pct_black` | float | Mean non-Hispanic Black share |
-| `Mean_pct_hispanic` | float | Mean Hispanic/Latino share |
-| `Mean_pct_minority` | float | 100 − Mean_pct_white |
-
----
-
-## `metric_correlations.csv`
-
-Cross-metric Pearson correlation matrix, pooled across all primary-sample state-years. Supports **Table 2** of the manuscript.
-
-**Shape:** 8 rows × 9 columns (row index plus 8 metric columns).
-
-Columns: `Delta`, `Ratio`, `SII`, `RII`, `RCI`, `BGSD`, `Theil`, `MGR`. The `Unnamed: 0` column is the row label (same set of metrics).
+The race-stratified replication. Counties are stratified within each
+state-pollutant-year by cumulative population share of county non-White
+population share (30/70, J = 3); same metric set as `primary_panel.csv`.
+Sign convention: positive RII indicates lower-non-White-share counties have
+higher concentrations.
 
 ---
 
 ## `temporal_trends.csv`
 
-State-pollutant time trend in RII, 2000–2023. One row per state-pollutant pair with sufficient observations to fit a linear trend.
-
-**Shape:** 105 rows × 10 columns.
+Cross-state mean RII and mean |MGR| trend regressions. One row per pollutant
+× outcome pair. The slope, HAC standard error, and HAC p-value come from an
+OLS regression of the annual cross-state mean on year, with Newey-West
+heteroskedasticity-and-autocorrelation-consistent standard errors at lag 3.
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `state_fips`, `state_name`, `pollutant` | str | Identifiers |
-| `n_years` | int | Number of years contributing to the trend |
-| `RII_slope` | float | OLS slope of RII on year (per-year change in RII) |
-| `RII_slope_se` | float | Standard error of the slope |
-| `p_value` | float | Two-sided p-value for H₀: slope = 0 |
-| `direction` | str | `improving` / `stable` / `worsening` classification at α = 0.05 |
-| `mean_RII`, `mean_MGR` | float | State-pollutant means |
+| `pollutant` | str | PM2.5 / NO2 / O3 / SO2 |
+| `outcome` | str | `RII` or `abs_MGR` |
+| `slope` | float | OLS slope per year |
+| `se_hac` | float | Newey-West HAC standard error of the slope |
+| `p_hac` | float | Two-sided HAC p-value |
+| `n_years` | int | Number of years contributing |
+| `period_mean_2000_2005` | float | Mean over 2000-2005 |
+| `period_mean_2018_2023` | float | Mean over 2018-2023 |
 
 ---
 
-## `mgr_diagnostic.csv`
+## `mair_generalization.csv`
 
-Summary of the MGR diagnostic's empirical behaviour by pollutant.
-
-**Shape:** 4 rows × 10 columns.
+Mean Absolute Interior Residual at J = 3, 4, 5 partitions, per pollutant.
+At J = 3 the MAIR reduces to |MGR|. The 0.02 threshold flags state-years for
+which the mean absolute interior residual exceeds 2% of the population-weighted
+mean concentration.
 
 | Column | Description |
 | --- | --- |
-| `Pollutant` | PM2.5 / NO2 / O3 / SO2 |
-| `N` | Number of state-pollutant-years in the primary sample |
-| `Pct_monotone` | Percentage of state-years where the three stratum means are monotone in income rank |
-| `Pct_monotone_up` / `Pct_monotone_down` | Breakdown of monotone cases by direction |
-| `Pct_mid_highest` / `Pct_mid_lowest` | Percentage of state-years where the middle stratum is the most / least exposed |
-| `Pct_MGR_gt_002` | Percentage with `|MGR| > 0.02` |
-| `Mean_abs_MGR` | Mean of `|MGR|` |
-| `Pct_SII_Delta_agree` | Percentage of state-years where SII and Delta agree on sign |
+| `pollutant` | PM2.5 / NO2 / O3 / SO2 |
+| `J` | Partition resolution (3, 4 or 5) |
+| `n_panels` | Number of state-years contributing |
+| `mean_MAIR` | Cross-state-year mean MAIR |
+| `frac_exceeding_threshold` | Fraction of state-years with MAIR > 0.02 |
 
 ---
 
-## `j_sensitivity.csv`
+## `coverage.csv`
 
-Sensitivity of RII direction to the choice of partition scheme.
-
-**Shape:** 12 rows × 7 columns.
+State coverage by pollutant. One row per pollutant.
 
 | Column | Description |
 | --- | --- |
-| `scheme` | `30_70`, `33_67`, `25_50_75`, `20_40_60_80` |
-| `J` | Number of strata implied by the scheme |
-| `pollutant` | Pollutant |
-| `N` | Number of state-pollutant-years satisfying the inclusion filter under this scheme |
-| `mean_SII`, `pct_SII_pos` | Central tendency and sign-positive rate of SII |
-| `states` | Number of states in this scheme × pollutant combination |
+| `pollutant` | PM2.5 / NO2 / O3 / SO2 |
+| `states` | Number of states represented in the primary panel |
+| `state_years` | Number of state × year panels |
 
 ---
 
 ## Raw data sources
 
-The derived CSVs above are reproducible from two public sources:
+The CSVs above are reproducible from three public sources:
 
-- **EPA AQS annual concentration files**, 2000–2023, `annual_conc_by_monitor_YYYY.zip` from https://aqs.epa.gov/aqsweb/airdata/download_files.html (parameter codes 88101, 44201, 42602, 42401, 42101).
-- **U.S. Census ACS 5-year estimates**, Tables B19001 (household income brackets) and B03002 (race × Hispanic/Latino origin), via the Census Data API at https://api.census.gov/data.
+- **EPA Air Quality System** annual concentration files, 2000-2023:
+  `annual_conc_by_monitor_YYYY.zip` from
+  https://aqs.epa.gov/aqsweb/airdata/download_files.html
+  (parameter codes `88101` PM2.5, `44201` O3, `42602` NO2, `42401` SO2).
+- **U.S. Census ACS 5-year estimates** via the Census Data API at
+  https://api.census.gov/data, tables `B19001` (household income brackets)
+  and `B03002` (race × Hispanic/Latino origin).
+- **WUSTL Atmospheric Composition Analysis Group V6.GL.03** satellite-fused
+  PM2.5 product via the NASA AWS Open Data registry at
+  https://registry.opendata.aws/surface-pm2-5-v6gl/
 
-See `src/download_and_prep.py` for the exact download and processing logic.
+See `src/download_data.py` for the EPA AQS and Census ACS download logic,
+and `src/build_satellite_panel.py` for the satellite raster aggregation.

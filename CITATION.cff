@@ -1,13 +1,17 @@
 cff-version: 1.2.0
-message: "If you use this code or the derived datasets, please cite the accompanying manuscript."
-title: "Air pollution exposure inequality across income and racial groups in U.S. states, 2000-2023"
+message: "If you use this code or the committed datasets, please cite the accompanying manuscript."
+title: "Air pollution exposure inequality across U.S. income and racial groups, 2000-2023: a hybrid monitor-satellite analysis with two new shape diagnostics"
 abstract: >
-  Multi-pollutant, multi-metric characterization of air-pollution exposure
-  inequality across 42 U.S. states and 24 years (2000-2023) using EPA AQS
-  monitor data for PM2.5, NO2, O3, and SO2. Introduces the Middle-Group
-  Residual (MGR), a signed, dimensionless diagnostic statistic that
-  quantifies deviation of the middle-income stratum from the SII linear
-  fit on a three-stratum (30/40/30) population partition.
+  Multi-pollutant, multi-metric characterisation of air-pollution exposure
+  inequality across the contiguous United States and 24 years (2000-2023).
+  PM2.5 uses a hybrid monitor-satellite county panel (45 states); NO2, O3
+  and SO2 use monitor-equipped county panels (17, 37 and 22 states
+  respectively). The methodological contribution is two named, dimensionless
+  diagnostic statistics: the Middle-Group Residual (MGR), the signed
+  residual of the middle-income stratum from the SII linear fit on a
+  three-stratum partition; and the Within-Stratum Slope Heterogeneity
+  (WSSH), the standard deviation of within-stratum income-exposure
+  correlations across the partition.
 type: software
 authors:
   - family-names: Regpala
@@ -26,12 +30,14 @@ keywords:
   - health inequality metrics
   - slope index of inequality
   - middle-group residual
+  - within-stratum slope heterogeneity
+  - monitor-network selection bias
   - environmental justice
 license: MIT
 repository-code: "https://github.com/anjana-yatawara/air-pollution-exposure-inequality"
 preferred-citation:
   type: article
-  title: "Air pollution exposure inequality across income and racial groups in U.S. states, 2000-2023"
+  title: "Air pollution exposure inequality across U.S. income and racial groups, 2000-2023: a hybrid monitor-satellite analysis with two new shape diagnostics"
   authors:
     - family-names: Regpala
       given-names: Tom

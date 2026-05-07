@@ -35,9 +35,10 @@ Thumbs.db
 
 .ipynb_checkpoints/
 
-pipeline_data/
-outputs/
-outputs_v2/
+# raw-data caches and intermediate working directories
+raw_data/
+intermediate/
+cache/
 
 .coverage
 htmlcov/
