@@ -180,7 +180,12 @@ def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False) 
             continue
 
         pi, mu, nc = stratum_means(c, w, s)
-        if (mu <= 0).any():
+        # Inclusion rule (matches the manuscript): drop only when the overall
+        # population-weighted mean is non-positive. A single stratum may carry a
+        # slightly negative mean at very low concentrations (e.g. SO2 annual
+        # monitor means near zero); the scale-dependent metrics (Theil, MLD) are
+        # NaN in that case but SII/RII/MGR/RCI/BGV remain well defined.
+        if float(np.sum(pi * mu)) <= 0:
             continue
         metrics = metrics_from_strata(pi, mu)
         cis = bootstrap_ci(c, w, s)

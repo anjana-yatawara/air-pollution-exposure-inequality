@@ -40,6 +40,11 @@ raw_data/
 intermediate/
 cache/
 
+# ...but the committed v2 inputs under data/intermediate/ MUST be tracked
+# (they make src/rebuild_panels.py reproducible without any external file).
+!data/intermediate/
+!data/intermediate/*.csv
+
 .coverage
 htmlcov/
 .pytest_cache/

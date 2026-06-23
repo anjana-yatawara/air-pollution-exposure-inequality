@@ -9,8 +9,14 @@ Applies the full EPA AQS metadata filter chain:
   5. Event Type policy: include events; exclude duplicates
 
 For PM2.5 specifically, the resulting county panel is augmented with
-satellite-fused estimates from ``intermediate/satellite_pm25_county.csv`` for
-counties without a quality-passed monitor.
+*population-weighted* satellite-fused estimates from
+``intermediate/satellite_pm25_county.csv`` for counties without a
+quality-passed monitor.
+
+The income axis uses Census table **B19013** (direct median household income),
+not the B19001 household-count brackets. See ``src/rebuild_panels.py`` for the
+exact assembly (income/race stratification per state-pollutant-year) used to
+produce the committed ``data/analysis_ready.csv`` from the independent v2 inputs.
 
 Output: ``data/analysis_ready.csv``.
 """
@@ -96,7 +102,10 @@ def merge_satellite_pm25(county_df: pd.DataFrame, sat_path: Path) -> pd.DataFram
 
 
 def attach_demographics(county_df: pd.DataFrame, acs_dir: Path) -> pd.DataFrame:
-    acs_files = sorted(acs_dir.glob("acs5_*_B19001.csv"))
+    # Income axis: Census table B19013 (DIRECT median household income), field
+    # B19013_001E. (The earlier B19001_001E used the total-household COUNT, not
+    # the income estimate — corrected to match the manuscript v2 re-run.)
+    acs_files = sorted(acs_dir.glob("acs5_*_B19013.csv"))
     income_parts = []
     race_parts = []
     for f in acs_files:
@@ -104,20 +113,22 @@ def attach_demographics(county_df: pd.DataFrame, acs_dir: Path) -> pd.DataFrame:
         df = pd.read_csv(f, dtype=str)
         df["county_fips"] = df["state"] + df["county"]
         df["acs_endyear"] = endyear
-        df["median_household_income"] = pd.to_numeric(df["B19001_001E"], errors="coerce")
+        df["median_household_income"] = pd.to_numeric(df["B19013_001E"], errors="coerce")
         income_parts.append(df[["county_fips", "acs_endyear", "median_household_income"]])
 
-        race_f = f.with_name(f.name.replace("B19001", "B03002"))
+        race_f = f.with_name(f.name.replace("B19013", "B03002"))
         if race_f.exists():
             r = pd.read_csv(race_f, dtype=str)
             r["county_fips"] = r["state"] + r["county"]
             r["acs_endyear"] = endyear
             for col in ["B03002_001E", "B03002_003E", "B03002_004E", "B03002_012E"]:
                 r[col] = pd.to_numeric(r[col], errors="coerce")
-            r["pct_white"] = 100 * r["B03002_003E"] / r["B03002_001E"]
-            r["pct_black"] = 100 * r["B03002_004E"] / r["B03002_001E"]
-            r["pct_hispanic"] = 100 * r["B03002_012E"] / r["B03002_001E"]
-            r["pct_nonwhite"] = 100 - r["pct_white"]
+            # Shares as fractions in [0, 1] (matches the committed analysis_ready
+            # `pct_nonwhite` / v2 `nonwhite_share` scale).
+            r["pct_white"] = r["B03002_003E"] / r["B03002_001E"]
+            r["pct_black"] = r["B03002_004E"] / r["B03002_001E"]
+            r["pct_hispanic"] = r["B03002_012E"] / r["B03002_001E"]
+            r["pct_nonwhite"] = 1.0 - r["pct_white"]
             r["population"] = r["B03002_001E"]
             race_parts.append(r[["county_fips", "acs_endyear", "population",
                                  "pct_white", "pct_black", "pct_hispanic", "pct_nonwhite"]])
@@ -157,8 +168,19 @@ def main() -> None:
     county_df["state_fips"] = county_df["county_fips"].str[:2]
 
     county_df = county_df.dropna(subset=["concentration", "median_household_income"])
-    ANALYSIS_READY.parent.mkdir(parents=True, exist_ok=True)
-    county_df.to_csv(ANALYSIS_READY, index=False)
+
+    # This script assembles the county concentration + demographics panel from
+    # raw EPA/Census/satellite sources. The J = 3 income_stratum / race_stratum
+    # columns (assigned per state-pollutant-year by cumulative population share)
+    # are added by ``src/rebuild_panels.py``, which is the canonical builder for
+    # the committed ``data/analysis_ready.csv`` (it reproduces the manuscript v2
+    # inclusion set exactly). Write to an intermediate so a raw rebuild does not
+    # silently overwrite the committed, stratified file.
+    INTERMEDIATE_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = INTERMEDIATE_DIR / "county_panel_unstratified.csv"
+    county_df.to_csv(out_path, index=False)
+    print(f"[build_county_panel] wrote {out_path}; run src/rebuild_panels.py to "
+          "assign strata and produce data/analysis_ready.csv")
 
 
 if __name__ == "__main__":

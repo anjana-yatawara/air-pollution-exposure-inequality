@@ -38,7 +38,10 @@ def main() -> None:
             if any((s == k + 1).sum() < 1 for k in range(J)):
                 continue
             pi, mu, nc = stratum_means(c, w, s)
-            if (mu <= 0).any():
+            # Drop only when the overall population-weighted mean is non-positive
+            # (matches the manuscript inclusion rule); a single stratum may carry
+            # a slightly negative mean at very low concentrations.
+            if float(np.sum(pi * mu)) <= 0:
                 continue
             metrics = metrics_from_strata(pi, mu)
             cis = bootstrap_ci(c, w, s)

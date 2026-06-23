@@ -9,9 +9,10 @@ accompany the manuscript
 The analysis characterises income- and race-based air-pollution exposure
 gradients across the contiguous United States and 24 years (2000–2023) for four
 criteria pollutants. PM₂.₅ uses a hybrid panel (monitor measurements where
-available, WUSTL ACAG V6.GL.03 satellite-fused estimates elsewhere) covering
-all 45 contiguous states with sufficient county coverage. NO₂, O₃ and SO₂ use
-monitor-equipped county panels covering 17, 37 and 22 states respectively.
+available, population-weighted WUSTL ACAG V6.GL.03 satellite-fused estimates
+elsewhere) covering 44 contiguous states with sufficient county coverage. NO₂,
+O₃ and SO₂ use monitor-equipped county panels covering 17, 36 and 22 states
+respectively.
 
 In addition to six established between-stratum inequality metrics (SII, RII,
 RCI, between-group variance, the Theil index, mean log deviation), the analysis
@@ -38,7 +39,8 @@ air-pollution-exposure-inequality/
 ├── src/
 │   ├── download_data.py            EPA AQS + Census ACS download
 │   ├── build_satellite_panel.py    WUSTL ACAG V6.GL.03 PM2.5 → county aggregation
-│   ├── build_county_panel.py       Monitor + satellite → analysis_ready.csv
+│   ├── build_county_panel.py       Monitor + satellite → county panel (B19013 income)
+│   ├── rebuild_panels.py           v2 inputs → analysis_ready.csv (assigns strata)
 │   ├── build_race_panel.py         Race-stratified replication panel
 │   ├── compute_metrics.py          Six standard metrics + MGR + bootstrap CIs
 │   ├── compute_wssh.py             Within-Stratum Slope Heterogeneity
@@ -48,6 +50,7 @@ air-pollution-exposure-inequality/
 │   └── make_graphical_abstract.py  Two-panel graphical abstract
 ├── data/
 │   ├── README.md                   Schema for every CSV in this directory
+│   ├── intermediate/               Committed v2 county inputs for rebuild_panels.py
 │   ├── analysis_ready.csv          County-level panel with stratum aggregations
 │   ├── primary_panel.csv           State × pollutant × year inequality metrics (J = 3, 30/70)
 │   ├── monitor_only_panel.csv      PM2.5 monitor-only counterpart for the comparison
@@ -85,9 +88,11 @@ HAC standard errors), `matplotlib` and `requests`.
 ### Option A — from derived data (fast, no network)
 
 The committed CSVs in `data/` are sufficient to reproduce every number in the
-manuscript without re-downloading raw EPA, Census or satellite data. Total
-runtime is approximately five to ten minutes on a laptop, dominated by the
-1,000-replicate within-stratum bootstrap on 2,361 panels.
+manuscript without re-downloading raw EPA, Census or satellite data: running the
+pipeline below on the committed `data/analysis_ready.csv` regenerates the
+manuscript panels to the digit. Total runtime is approximately five to ten
+minutes on a laptop, dominated by the 1,000-replicate within-stratum bootstrap
+on 2,292 panels.
 
 The figures committed under `figures/` are the typeset versions used in the
 manuscript. Running `make_figures.py` regenerates plain-style versions of each
@@ -103,9 +108,30 @@ python src/make_figures.py
 python src/make_graphical_abstract.py
 ```
 
-### Option B — from raw sources (full pipeline)
+### Option B — exact rebuild from committed intermediates (canonical)
 
-To rebuild `analysis_ready.csv` from the original public data sources:
+`src/rebuild_panels.py` regenerates `data/analysis_ready.csv`
+**byte-for-byte identical** to the committed copy, using only files already in
+this repository — the four county-level v2 inputs and two inclusion-set panels
+committed under `data/intermediate/` (documented in `data/README.md`). It assigns
+`income_stratum` / `race_stratum` per state-pollutant-year (J = 3, 30/70
+cumulative population share) and restricts each axis to the manuscript inclusion
+set. This is the canonical exact reproduction of the analytic panel; it needs no
+network and no file outside the repository.
+
+```
+python src/rebuild_panels.py
+python src/compute_metrics.py
+python src/compute_wssh.py
+python src/compute_mair.py
+python src/compute_temporal_trends.py
+python src/make_figures.py
+python src/make_graphical_abstract.py
+```
+
+### Option C — from raw public sources (full pipeline, approximate)
+
+To rebuild the county panel from the original public data sources:
 
 ```
 python src/download_data.py
@@ -120,11 +146,20 @@ python src/make_figures.py
 python src/make_graphical_abstract.py
 ```
 
-`download_data.py` retrieves 24 years of EPA AQS annual concentration files and
-Census ACS 5-year demographic estimates. `build_satellite_panel.py` aggregates
-the WUSTL ACAG V6.GL.03 satellite-fused PM₂.₅ raster to the county level. Total
-runtime for the full pipeline is approximately one to two hours, dominated by
-the satellite raster aggregation; the EPA + Census download takes 8–12 minutes.
+`build_county_panel.py` assembles the county panel using the Census **B19013**
+direct median household income for the income axis and population-weighted
+satellite PM₂.₅ for the hybrid panel. `download_data.py` retrieves 24 years of
+EPA AQS annual concentration files and Census ACS 5-year demographic estimates;
+`build_satellite_panel.py` aggregates the WUSTL ACAG V6.GL.03 satellite-fused
+PM₂.₅ raster to the county level. Total runtime is approximately one to two
+hours, dominated by the satellite raster aggregation; the EPA + Census download
+takes 8–12 minutes.
+
+Because the manuscript uses a fixed matched analytic sample, a from-raw rebuild
+admits a handful of additional state-years beyond that sample, so it does not
+reproduce the manuscript panels exactly; the canonical exact reproduction is via
+the committed `analysis_ready.csv` (Option A) or `src/rebuild_panels.py`
+(Option B).
 
 ## Data sources
 

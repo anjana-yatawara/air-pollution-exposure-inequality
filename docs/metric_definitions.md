@@ -65,12 +65,16 @@ population-weighted mean concentration:
 
             Σ π_g · e_g² = c(π) · MGR² · ȳ²
 
-        where c(π) > 0 depends only on the partition population shares.
+        where c(π) = π_M / (1 − π_M) > 0 depends only on the partition
+        population shares (π_M is the population share of the middle stratum).
+        For the equal-population 30 / 40 / 30 partition this gives
+        c(π) = 0.40 / 0.60 = 2/3 ≈ 0.667.
 
 The proof of (iv) follows from the population-weighted OLS first-order
 conditions Σ π_g · e_g = 0 and Σ π_g · R_g · e_g = 0, which leave one
 residual degree of freedom at J = 3. Solving for e_1 and e_3 in terms of
-e_2 and substituting yields the quadratic-in-MGR closed form above.
+e_2 and substituting yields the quadratic-in-MGR closed form above, with
+c(π) = π_M / (1 − π_M).
 
 ## Mean Absolute Interior Residual (MAIR) — generalisation to J ≥ 3
 

@@ -25,7 +25,9 @@ PARAM_CODES = {
     "SO2": "42401",
     "CO": "42101",
 }
-ACS_TABLES = ("B19001", "B03002")
+# B19013 = direct median household income (income axis); B03002 = race x
+# Hispanic/Latino origin (population + non-White share for the race axis).
+ACS_TABLES = ("B19013", "B03002")
 
 
 def download_aqs(year: int, out_dir: Path) -> Path:

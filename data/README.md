@@ -26,19 +26,20 @@ row is one county × pollutant × year observation.
 | `n_monitors` | int | Number of monitors backing the value (0 if satellite-derived) |
 | `measurement_source` | str | `monitor` or `satellite` (PM2.5 only; the other pollutants are monitor-only) |
 | `population` | float | County population from ACS 5-year estimate covering this year |
-| `median_household_income` | float | County median household income (USD) |
-| `pct_nonwhite` | float | Percent non-Hispanic non-White population (may be `NaN` for a small fraction of county-years where ACS race data is unavailable) |
-| `income_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 income partition. Computed at the state level using the cumulative population share of *all* counties with income data, regardless of whether the county has an EPA monitor; this matches the pipeline used in the manuscript. |
-| `race_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 race partition (cumulative population share of county non-White share). `NaN` if the county lacks ACS race data. |
+| `median_household_income` | float | County median household income (USD) from Census table **B19013** (direct median household income) |
+| `pct_nonwhite` | float | Non-White population share, expressed as a fraction in [0, 1] (may be `NaN` for a small fraction of county-years where ACS race data is unavailable) |
+| `income_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 income partition (1 = lowest income). Assigned within each state-pollutant-year by the cumulative population share of the counties present for that pollutant, ranked by B19013 income; this matches the manuscript re-run. |
+| `race_stratum` | int | Stratum assignment 1, 2 or 3 under the J = 3, 30/70 race partition (1 = lowest non-White share), ranked by the cumulative population share of county non-White share within each state-pollutant-year. `NaN` if the county lacks ACS race data. |
 
 ---
 
 ## `primary_panel.csv`
 
 The state × pollutant × year inequality-metrics panel under the J = 3, 30/70
-income partition. PM2.5 uses the satellite-augmented county dataset (45 states);
-NO2, O3 and SO2 use the monitor-equipped county subset (17, 37 and 22 states
-respectively).
+income partition. PM2.5 uses the population-weighted satellite-augmented county
+dataset (44 states); NO2, O3 and SO2 use the monitor-equipped county subset
+(17, 36 and 22 states respectively). The income panel has 2,292 state-years
+(PM2.5 1,033; NO2 182; O3 772; SO2 305).
 
 | Column | Type | Description |
 | --- | --- | --- |
@@ -78,7 +79,8 @@ The race-stratified replication. Counties are stratified within each
 state-pollutant-year by cumulative population share of county non-White
 population share (30/70, J = 3); same metric set as `primary_panel.csv`.
 Sign convention: positive RII indicates lower-non-White-share counties have
-higher concentrations.
+higher concentrations. The race panel has 1,873 state-years (PM2.5 1,034;
+NO2 105; O3 566; SO2 168).
 
 ---
 
@@ -131,6 +133,29 @@ State coverage by pollutant. One row per pollutant.
 
 ---
 
+## `intermediate/`
+
+County-level inputs to `src/rebuild_panels.py`, committed so that the exact
+analytic panel (`analysis_ready.csv`) can be regenerated with no file outside
+this repository. State FIPS / county FIPS conventions are as above. One-line
+schema per file:
+
+| File | Description |
+| --- | --- |
+| `epa_county_panel.csv` | Monitor county-year exposures (`county_fips`, `year`, `pollutant`, `conc`, `n_monitors`) for PM2.5 / NO2 / O3 / SO2. |
+| `sat_county_panel_v2.csv` | Population-weighted WUSTL ACAG V6.GL.03 satellite PM2.5 per county-year (`county_fips`, `year`, `pm25_sat_popw`). |
+| `county_income_b19013.csv` | Census **B19013** direct median household income per county-year (`county_fips`, `year`, `median_income_b19013`); the income stratification axis. |
+| `county_demographics.csv` | Per county-year `population` and `nonwhite_share` (its bracket-derived `median_income` is ignored in favour of B19013). |
+| `v2_primary_panel.csv` | The manuscript income-axis state-year inclusion set, plus the J = 4 / J = 5 MAIR columns sourced for `mair_generalization.csv`. |
+| `v2_race_panel.csv` | The manuscript race-axis state-year inclusion set. |
+
+`rebuild_panels.py` reads these, assigns `income_stratum` / `race_stratum` per
+state-pollutant-year (J = 3, 30/70 cumulative population share; income ascending,
+non-White share ascending), restricts each axis to the manuscript inclusion set,
+and writes `analysis_ready.csv` byte-for-byte identical to the committed copy.
+
+---
+
 ## Raw data sources
 
 The CSVs above are reproducible from three public sources:
@@ -140,7 +165,7 @@ The CSVs above are reproducible from three public sources:
   https://aqs.epa.gov/aqsweb/airdata/download_files.html
   (parameter codes `88101` PM2.5, `44201` O3, `42602` NO2, `42401` SO2).
 - **U.S. Census ACS 5-year estimates** via the Census Data API at
-  https://api.census.gov/data, tables `B19001` (household income brackets)
+  https://api.census.gov/data, tables `B19013` (direct median household income)
   and `B03002` (race × Hispanic/Latino origin).
 - **WUSTL Atmospheric Composition Analysis Group V6.GL.03** satellite-fused
   PM2.5 product via the NASA AWS Open Data registry at

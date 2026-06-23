@@ -4,8 +4,8 @@ title: "Air pollution exposure inequality across U.S. income and racial groups, 
 abstract: >
   Multi-pollutant, multi-metric characterisation of air-pollution exposure
   inequality across the contiguous United States and 24 years (2000-2023).
-  PM2.5 uses a hybrid monitor-satellite county panel (45 states); NO2, O3
-  and SO2 use monitor-equipped county panels (17, 37 and 22 states
+  PM2.5 uses a hybrid monitor-satellite county panel (44 states); NO2, O3
+  and SO2 use monitor-equipped county panels (17, 36 and 22 states
   respectively). The methodological contribution is two named, dimensionless
   diagnostic statistics: the Middle-Group Residual (MGR), the signed
   residual of the middle-income stratum from the SII linear fit on a
