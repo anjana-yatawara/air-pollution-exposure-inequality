@@ -43,7 +43,7 @@ air-pollution-exposure-inequality/
 │   ├── rebuild_panels.py           v2 inputs → analysis_ready.csv (assigns strata)
 │   ├── build_race_panel.py         Race-stratified replication panel
 │   ├── compute_metrics.py          Six standard metrics + MGR + bootstrap CIs
-│   ├── compute_wssh.py             Within-Stratum Slope Heterogeneity
+│   ├── compute_wssh.py             (deprecated shim; WSSH now in compute_metrics.py)
 │   ├── compute_mair.py             MAIR generalisation at J = 3, 4, 5
 │   ├── compute_temporal_trends.py  OLS with Newey-West HAC standard errors
 │   ├── make_figures.py             Seven main-text figures
@@ -53,7 +53,7 @@ air-pollution-exposure-inequality/
 │   ├── intermediate/               Committed v2 county inputs for rebuild_panels.py
 │   ├── analysis_ready.csv          County-level panel with stratum aggregations
 │   ├── primary_panel.csv           State × pollutant × year inequality metrics (J = 3, 30/70)
-│   ├── monitor_only_panel.csv      PM2.5 monitor-only counterpart for the comparison
+│   ├── monitor_only_panel.csv      PM2.5 monitor-subset panel (re-stratified within the monitored counties)
 │   ├── race_stratified_panel.csv   Race-stratified replication
 │   ├── temporal_trends.csv         Cross-state mean trend regressions with HAC SEs
 │   ├── mair_generalization.csv     MAIR exceedance rates at J = 3, 4, 5

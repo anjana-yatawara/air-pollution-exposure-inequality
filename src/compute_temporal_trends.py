@@ -4,6 +4,11 @@ Reads ``data/primary_panel.csv``; for each pollutant computes the cross-state
 mean RII and mean |MGR| in each calendar year; fits an OLS slope on year with
 Newey-West HAC standard errors at lag 3. Outputs the slope, HAC standard error,
 HAC p-value, and the period means for 2000-2005 and 2018-2023.
+
+Also computes the monitor-equipped PM2.5 subset trends (series
+``PM2.5_monitor``, from ``data/monitor_only_panel.csv``) and the signed
+full-county PM2.5 MGR trend (series ``PM2.5_signed_MGR``), both quoted in the
+manuscript.
 """
 from __future__ import annotations
 
@@ -11,7 +16,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from paths import POLLUTANTS, PRIMARY_PANEL, TEMPORAL_TRENDS
+from paths import MONITOR_ONLY_PANEL, POLLUTANTS, PRIMARY_PANEL, TEMPORAL_TRENDS
 
 HAC_LAG = 3
 
@@ -34,11 +39,16 @@ def trend_with_hac(years: np.ndarray, values: np.ndarray) -> dict:
 def main() -> None:
     df = pd.read_csv(PRIMARY_PANEL, dtype={"state_fips": str})
     df["abs_MGR"] = df["MGR"].abs()
+    mon = pd.read_csv(MONITOR_ONLY_PANEL, dtype={"state_fips": str})
+    mon["abs_MGR"] = mon["MGR"].abs()
+    mon["pollutant"] = "PM2.5_monitor"
 
     rows = []
-    for pollutant in POLLUTANTS:
-        sub = df.loc[df["pollutant"] == pollutant]
-        for outcome in ("RII", "abs_MGR"):
+    subsets = [(p, df.loc[df["pollutant"] == p], ("RII", "abs_MGR")) for p in POLLUTANTS]
+    subsets.append(("PM2.5_monitor", mon, ("RII", "abs_MGR")))
+    subsets.append(("PM2.5_signed_MGR", df.loc[df["pollutant"] == "PM2.5"], ("MGR",)))
+    for pollutant, sub, outcomes in subsets:
+        for outcome in outcomes:
             yearly = sub.groupby("year")[outcome].mean().sort_index()
             years = yearly.index.to_numpy()
             values = yearly.to_numpy(dtype=float)

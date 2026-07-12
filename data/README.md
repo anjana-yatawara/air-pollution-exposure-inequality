@@ -60,7 +60,7 @@ dataset (44 states); NO2, O3 and SO2 use the monitor-equipped county subset
 | `RII_lo`, `RII_hi` | float | Same, for RII |
 | `MGR_lo`, `MGR_hi` | float | Same, for MGR |
 | `bootstrap_valid` | bool | True iff every stratum has at least 3 counties |
-| `WSSH` | float | Within-Stratum Slope Heterogeneity (added by `compute_wssh.py`) |
+| `WSSH` | float | Within-Stratum Slope Heterogeneity (computed in `compute_metrics.py`: Spearman rho of concentration on income per stratum, minimum 2 counties; population SD across strata) |
 | `sign_flip` | bool | True iff at least one stratum has ρ > 0 and another has ρ < 0 |
 
 ---
@@ -68,8 +68,14 @@ dataset (44 states); NO2, O3 and SO2 use the monitor-equipped county subset
 ## `monitor_only_panel.csv`
 
 The PM2.5 panel restricted to counties with quality-passed EPA AQS monitors
-(no satellite augmentation). Same schema as `primary_panel.csv`. Used for the
-monitor-vs-satellite cross-panel comparison in `figures/fig6_satellite_comparison.pdf`.
+(no satellite augmentation). Counties are RE-STRATIFIED within the monitored
+subset of each state-year (30/70 cuts on median household income; minimum 3
+counties), matching the manuscript's construction of the monitor-equipped
+panel: 906 state-years, cross-state mean RII = +0.074 (manuscript sign
+convention). Same schema as `primary_panel.csv`. Used for the
+monitor-vs-satellite cross-panel comparison in
+`figures/fig6_satellite_comparison.pdf` and the `PM2.5_monitor` trend series
+in `temporal_trends.csv`.
 
 ---
 
@@ -148,6 +154,8 @@ schema per file:
 | `county_demographics.csv` | Per county-year `population` and `nonwhite_share` (its bracket-derived `median_income` is ignored in favour of B19013). |
 | `v2_primary_panel.csv` | The manuscript income-axis state-year inclusion set, plus the J = 4 / J = 5 MAIR columns sourced for `mair_generalization.csv`. |
 | `v2_race_panel.csv` | The manuscript race-axis state-year inclusion set. |
+| `v2_pm25_monitor_panel.csv` | Reference copy of the manuscript's PM2.5 monitor-subset panel (906 state-years) from the paper's pipeline; `compute_metrics.py` reproduces it (sign convention aside, see below) as `monitor_only_panel.csv`. |
+| `v2_pm25_satellite_panel.csv` | Reference copy of the manuscript's pure-satellite PM2.5 panel (1,033 state-years; cross-state mean RII_flip = -0.082). |
 
 `rebuild_panels.py` reads these, assigns `income_stratum` / `race_stratum` per
 state-pollutant-year (J = 3, 30/70 cumulative population share; income ascending,

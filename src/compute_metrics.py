@@ -11,6 +11,13 @@ population-weighted stratum means; and computes:
   - the linear R-squared of the SII fit
   - 95% percentile bootstrap intervals for SII, RII, MGR by within-stratum
     county resampling with B = 1000 replicates
+  - the Within-Stratum Slope Heterogeneity (WSSH) and its sign-flip indicator,
+    computed on each panel's own county set (Spearman rho per stratum with at
+    least 2 counties; population standard deviation across strata)
+
+The PM2.5 monitor-only panel re-stratifies counties WITHIN the monitored
+subset (30/70 cuts on median household income), matching the manuscript's
+construction; see ``compute_panel(restratify=True)``.
 
 Outputs:
   - ``data/primary_panel.csv``        the satellite-augmented PM2.5 panel and
@@ -22,7 +29,9 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy.stats import spearmanr
 
+from strata import assign_strata
 from paths import (
     ANALYSIS_READY,
     COVERAGE_TABLE,
@@ -35,6 +44,34 @@ J = 3
 N_BOOT = 1000
 MIN_COUNTIES_TOTAL = 6
 MIN_BOOT_COUNTIES = 3
+MIN_RHO_N = 2          # minimum counties in a stratum to compute its Spearman rho
+CUTS_J3 = (0.30, 0.70)  # cumulative population-share cut points (30/70 partition)
+
+
+def wssh_from_counties(conc: np.ndarray, income: np.ndarray, strata: np.ndarray) -> tuple:
+    """Within-Stratum Slope Heterogeneity, manuscript construction.
+
+    rho_g = Spearman correlation of county concentration with county income
+    inside stratum g, computed when the stratum has at least MIN_RHO_N
+    counties; WSSH = population standard deviation (ddof = 0) of the available
+    rho_g; sign_flip is True when the rhos span both signs.
+    """
+    rhos = []
+    for g in np.unique(strata):
+        mask = strata == g
+        if mask.sum() < MIN_RHO_N:
+            continue
+        sub_c, sub_i = conc[mask], income[mask]
+        ok = ~np.isnan(sub_c) & ~np.isnan(sub_i)
+        if ok.sum() < MIN_RHO_N or len(set(sub_c[ok])) < 2 or len(set(sub_i[ok])) < 2:
+            continue
+        rho, _ = spearmanr(sub_c[ok], sub_i[ok])
+        if not np.isnan(rho):
+            rhos.append(float(rho))
+    if not rhos:
+        return float("nan"), False
+    vals = np.asarray(rhos, dtype=float)
+    return float(np.std(vals, ddof=0)), bool(vals.min() < 0 and vals.max() > 0)
 
 
 def rank_midpoints(pi: np.ndarray) -> np.ndarray:
@@ -158,24 +195,42 @@ def bootstrap_ci(
     }
 
 
-def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False) -> pd.DataFrame:
+def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False,
+                  restratify: bool = False) -> pd.DataFrame:
+    """When ``restratify`` is True (the PM2.5 monitor-only panel), counties are
+    re-stratified WITHIN the monitored subset per state-year (30/70 cuts on
+    median household income), matching the manuscript's construction of the
+    monitor-equipped panel; the minimum panel size is then J counties. When
+    False, the precomputed full-sample ``income_stratum`` is used with the
+    MIN_COUNTIES_TOTAL threshold."""
     if monitor_only and "measurement_source" in df.columns:
         df = df.loc[df["measurement_source"] == "monitor"]
-    df = df.loc[df["pollutant"] == pollutant].dropna(subset=["concentration", "income_stratum"])
+    need = ["concentration", "median_household_income"] if restratify else ["concentration", "income_stratum"]
+    df = df.loc[df["pollutant"] == pollutant].dropna(subset=need)
+    min_total = J if restratify else MIN_COUNTIES_TOTAL
     rows = []
 
     for (state_fips, year), state_year in df.groupby(["state_fips", "year"]):
-        if len(state_year) < MIN_COUNTIES_TOTAL:
+        if len(state_year) < min_total:
             continue
 
         c = state_year["concentration"].to_numpy(dtype=float)
         w = state_year["population"].to_numpy(dtype=float)
-        s = state_year["income_stratum"].to_numpy(dtype=int)
+        inc = state_year["median_household_income"].to_numpy(dtype=float)
         valid = ~np.isnan(c) & ~np.isnan(w) & (w > 0)
-        if valid.sum() < MIN_COUNTIES_TOTAL:
+        if valid.sum() < min_total:
             continue
 
-        c, w, s = c[valid], w[valid], s[valid]
+        if restratify:
+            g_clean = state_year.loc[valid].copy()
+            g_clean = assign_strata(g_clean, "median_household_income", CUTS_J3, ascending=True)
+            s = g_clean["stratum"].to_numpy(dtype=int)
+            c, w, inc = (g_clean["concentration"].to_numpy(dtype=float),
+                         g_clean["population"].to_numpy(dtype=float),
+                         g_clean["median_household_income"].to_numpy(dtype=float))
+        else:
+            s = state_year["income_stratum"].to_numpy(dtype=int)
+            c, w, s, inc = c[valid], w[valid], s[valid], inc[valid]
         if any((s == k + 1).sum() < 1 for k in range(J)):
             continue
 
@@ -189,6 +244,7 @@ def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False) 
             continue
         metrics = metrics_from_strata(pi, mu)
         cis = bootstrap_ci(c, w, s)
+        wssh, sign_flip = wssh_from_counties(c, inc, s)
 
         rows.append({
             "state_fips": state_fips,
@@ -200,6 +256,7 @@ def compute_panel(df: pd.DataFrame, pollutant: str, monitor_only: bool = False) 
             **{f"mu_{k+1}": mu[k] for k in range(J)},
             **{f"nc_{k+1}": int(nc[k]) for k in range(J)},
             **metrics, **cis,
+            "WSSH": wssh, "sign_flip": sign_flip,
         })
 
     return pd.DataFrame(rows)
@@ -212,7 +269,8 @@ def main() -> None:
     for pollutant in POLLUTANTS:
         if pollutant == "PM2.5":
             primary_parts.append(compute_panel(df, pollutant, monitor_only=False))
-            monitor_parts.append(compute_panel(df, pollutant, monitor_only=True))
+            monitor_parts.append(compute_panel(df, pollutant, monitor_only=True,
+                                               restratify=True))
         else:
             primary_parts.append(compute_panel(df, pollutant, monitor_only=True))
 
